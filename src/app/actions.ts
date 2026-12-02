@@ -26,6 +26,8 @@ import {
 import { parseExpenseForm, parseSettlementForm } from "@/lib/form-parsing";
 import { generateId } from "@/lib/utils";
 import { areGroupMemberIds } from "@/lib/group-member-ids";
+import { NEW_SELF_MEMBER_VALUE, toMemberName } from "@/lib/member-identity";
+import { claimSelfMember } from "@/lib/server/self-member";
 
 async function findIdempotentSubmission(
   userId: string,
@@ -99,14 +101,17 @@ function areExpenseMemberReferencesValid(
 
 export async function createGroup(formData: FormData) {
   const user = await requireUser();
-  const name = (formData.get("name") as string).trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const selfName = toMemberName(
+    String(formData.get("selfName") ?? "").trim() || user.displayName,
+  );
   const memberNames = (formData.getAll("members") as string[])
     .map((n) => n.trim())
     .filter(Boolean);
   const actionKind = "createGroup" as const;
   const submissionToken = readSubmissionToken(formData);
 
-  if (!name || memberNames.length < 2) return;
+  if (!name) return;
 
   if (submissionToken && (await replayExistingCreateAction(user.id, actionKind, submissionToken))) {
     return;
@@ -124,9 +129,10 @@ export async function createGroup(formData: FormData) {
         userId: user.id,
         role: "owner",
       });
-      await tx.insert(members).values(
-        memberNames.map((memberName) => ({ id: generateId(), groupId, name: memberName }))
-      );
+      await tx.insert(members).values([
+        { id: generateId(), groupId, userId: user.id, name: selfName },
+        ...memberNames.map((memberName) => ({ id: generateId(), groupId, name: memberName })),
+      ]);
 
       if (submissionToken) {
         await tx.insert(idempotentSubmissions).values({
@@ -202,6 +208,25 @@ export async function addMember(groupId: string, formData: FormData) {
   }
 
   finishCreateAction(actionKind, redirectPath);
+}
+
+export async function claimSelfMemberAction(groupId: string, formData: FormData) {
+  const { user } = await requireGroupAccess(groupId);
+  const choice = String(formData.get("memberId") ?? "").trim();
+  if (!choice) return;
+
+  const result = await claimSelfMember(db, {
+    groupId,
+    userId: user.id,
+    memberId: choice === NEW_SELF_MEMBER_VALUE ? null : choice,
+    generateId,
+  });
+
+  revalidatePath(`/groups/${groupId}`);
+  if (result.kind === "unavailable") {
+    redirect(`/groups/${groupId}?selfMember=unavailable`);
+  }
+  redirect(`/groups/${groupId}`);
 }
 
 // ─── Expenses ────────────────────────────────────────────────────────────────

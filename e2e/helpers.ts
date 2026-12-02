@@ -59,16 +59,20 @@ export async function createTestGroup(
   await page.goto("/groups/new");
   await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill(name);
 
-  const existing = page.getByPlaceholder(/Member \d+/);
-  const preRendered = await existing.count();
+  // The first name is the creator's own member; the rest are other people.
+  const [selfName, ...otherNames] = memberNames;
+  if (selfName) {
+    await page.getByLabel("Your name in this group").fill(selfName);
+  }
 
-  for (let i = 0; i < memberNames.length; i++) {
-    if (i < preRendered) {
-      await existing.nth(i).fill(memberNames[i]);
-    } else {
-      await page.getByRole("button", { name: /Add another member/ }).click();
-      await page.getByPlaceholder(/Member \d+/).last().fill(memberNames[i]);
+  const friendInputs = page.getByPlaceholder(/Friend \d+/);
+  const preRendered = await friendInputs.count();
+
+  for (let i = 0; i < otherNames.length; i++) {
+    if (i >= preRendered) {
+      await page.getByRole("button", { name: /Add another person/ }).click();
     }
+    await friendInputs.nth(i).fill(otherNames[i]);
   }
 
   await page.getByRole("button", { name: "Create Group" }).click();

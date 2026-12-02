@@ -6,7 +6,7 @@ import { NewGroupForm } from "./new-group-form";
 export const dynamic = "force-dynamic";
 
 export default async function NewGroupPage() {
-  await requireUser();
+  const user = await requireUser();
   const submissionToken = generateId();
 
   return (
@@ -17,10 +17,10 @@ export default async function NewGroupPage() {
         </Link>
         <h1 className="text-2xl font-bold text-slate-900 mt-1">New Group</h1>
         <p className="text-slate-500 text-sm mt-0.5">
-          Add at least 2 members to get started
+          You&apos;re added automatically. Add friends now or invite them later.
         </p>
       </div>
-      <NewGroupForm submissionToken={submissionToken} />
+      <NewGroupForm submissionToken={submissionToken} displayName={user.displayName ?? ""} />
     </div>
   );
 }

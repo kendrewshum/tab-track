@@ -188,15 +188,46 @@ describe("shareGroup", () => {
     ).resolves.toEqual([{ userId: "registered" }]);
   });
 
-  it("reports no member link when granting a registered account access without a selected member", async () => {
+  it("adds a registered account under its own name when no member is selected", async () => {
     const db = await createTestDatabase();
     await seedDatabase(db);
 
     await expect(share(db, { email: "registered@example.com" })).resolves.toEqual({
       kind: "access-granted",
       email: "registered@example.com",
-      memberLinked: false,
+      memberLinked: true,
+      memberName: "Registered",
     });
+    await expect(
+      db
+        .select({ groupId: members.groupId, name: members.name })
+        .from(members)
+        .where(eq(members.userId, "registered")),
+    ).resolves.toEqual([{ groupId: "group-a", name: "Registered" }]);
+  });
+
+  it("links the one unclaimed member named like the account when no member is selected", async () => {
+    const db = await createTestDatabase();
+    await seedDatabase(db);
+    await db.insert(members).values({
+      id: "member-registered-placeholder",
+      groupId: "group-a",
+      name: "REGISTERED",
+      userId: null,
+    });
+
+    await expect(share(db, { email: "registered@example.com" })).resolves.toEqual({
+      kind: "access-granted",
+      email: "registered@example.com",
+      memberLinked: true,
+      memberName: "REGISTERED",
+    });
+    await expect(
+      db
+        .select({ id: members.id })
+        .from(members)
+        .where(eq(members.userId, "registered")),
+    ).resolves.toEqual([{ id: "member-registered-placeholder" }]);
   });
 
   it("normalizes a service email before finding and returning a registered account", async () => {
@@ -208,7 +239,8 @@ describe("shareGroup", () => {
     ).resolves.toEqual({
       kind: "access-granted",
       email: "friend@example.com",
-      memberLinked: false,
+      memberLinked: true,
+      memberName: "Friend",
     });
     await expect(
       db

@@ -17,6 +17,7 @@ import {
   settlements,
   users,
 } from "@/db/schema";
+import { memberInsertionOrder } from "@/db/member-order";
 import { calculateBalances, simplifyDebts } from "@/lib/balances";
 import { getAccessManagementStatus } from "@/lib/access-management-status";
 import { formatCurrency, formatDate } from "@/lib/format";
@@ -39,6 +40,7 @@ import { InviteUserForm } from "./invite-user-form";
 import { MemberAccountLinkForm } from "./member-account-link-form";
 import { AccessManagementAction } from "./access-management-action";
 import { AccessManagementStatus } from "./access-management-status";
+import { ClaimSelfMemberCard } from "./claim-self-member-card";
 
 type MemberRow = typeof members.$inferSelect;
 type ExpenseRow = typeof expenses.$inferSelect;
@@ -54,6 +56,7 @@ export default async function GroupPage({
   searchParams: Promise<{
     activity?: string | string[];
     accessManagement?: string | string[];
+    selfMember?: string | string[];
   }>;
 }) {
   const [{ id }, resolvedSearchParams] = await Promise.all([params, searchParams]);
@@ -71,7 +74,7 @@ export default async function GroupPage({
     ExpenseRow[],
     SettlementRow[],
   ] = await Promise.all([
-    db.select().from(members).where(eq(members.groupId, id)),
+    db.select().from(members).where(eq(members.groupId, id)).orderBy(memberInsertionOrder),
     db
       .select()
       .from(expenses)
@@ -185,6 +188,9 @@ export default async function GroupPage({
   const debts = simplifyDebts(balances);
   const memberMap = new Map(groupMembers.map((m) => [m.id, m.name]));
   const userMemberId = groupMembers.find((m) => m.userId === user.id)?.id ?? null;
+  const unclaimedMembers = groupMembers
+    .filter((member) => member.userId === null)
+    .map((member) => ({ id: member.id, name: member.name }));
   const totalSpend = groupExpenses.reduce((s, e) => s + e.amount, 0);
   const editedExpenseIds = new Set(groupExpenseRevisions.map((revision) => revision.expenseId));
   const postSettlementEditedExpenseIds = getPostSettlementEditedExpenseIds(
@@ -227,7 +233,7 @@ export default async function GroupPage({
           </Link>
           <h1 className="text-2xl font-bold text-slate-900 mt-1">{group.name}</h1>
           <p className="text-sm text-slate-500">
-            {groupMembers.length} members ·{" "}
+            {groupMembers.length} member{groupMembers.length !== 1 ? "s" : ""} ·{" "}
             <span className="font-mono tabular-nums">{formatCurrency(totalSpend)}</span> total
             spent
           </p>
@@ -240,6 +246,15 @@ export default async function GroupPage({
           Expense
         </Link>
       </div>
+
+      {userMemberId === null && (
+        <ClaimSelfMemberCard
+          groupId={id}
+          displayName={user.displayName}
+          unclaimedMembers={unclaimedMembers}
+          unavailable={resolvedSearchParams.selfMember === "unavailable"}
+        />
+      )}
 
       {/* Phone actions, pinned within thumb reach */}
       <div className="sm:hidden fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 backdrop-blur px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -536,8 +551,9 @@ export default async function GroupPage({
           <AccessManagementStatus message={accessManagementStatus ?? null} />
           <div className="bg-white border border-slate-200 rounded-xl p-4">
             <p className="text-sm text-slate-500 mb-3">
-              Registered accounts receive access immediately. Everyone else receives an
-              invitation link to create an account.
+              Registered accounts get access right away. Everyone else gets an invitation
+              link to create an account. Either way they join under their own name, or as the
+              member you pick.
             </p>
             <InviteUserForm groupId={id} choices={inviteMemberChoices} />
             <div className="mt-4 border-t border-slate-100 pt-4">
@@ -589,11 +605,11 @@ export default async function GroupPage({
                         <p className="break-words text-sm font-medium text-slate-800">
                           {invitation.email}
                         </p>
-                        {invitation.memberName ? (
-                          <p className="mt-1 text-xs text-slate-500">
-                            Ledger member: {invitation.memberName}
-                          </p>
-                        ) : null}
+                        <p className="mt-1 text-xs text-slate-500">
+                          {invitation.memberName
+                            ? `Joins as: ${invitation.memberName}`
+                            : "Joins as: a new member using their name"}
+                        </p>
                         <p className="mt-1 text-xs text-slate-500">
                           Expires{" "}
                           <time
