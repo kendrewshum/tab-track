@@ -119,8 +119,8 @@ test.describe("Adding expenses – equal split", () => {
 
     await page.goto("/groups/new");
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("Tamper Source");
-    await page.getByPlaceholder("Member 1").fill("Mallory");
-    await page.getByPlaceholder("Member 2").fill("Eve");
+    await page.getByLabel("Your name in this group").fill("Mallory");
+    await page.getByPlaceholder("Friend 1").fill("Eve");
     await page.getByRole("button", { name: "Create Group" }).click();
     await page.waitForURL((url) => extractCreatedGroupId(url.toString()) !== null);
     const sourceGroupId = extractCreatedGroupId(page.url());

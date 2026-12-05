@@ -2,13 +2,21 @@ import { and, eq, isNull, or } from "drizzle-orm";
 import type { LibSQLDatabase } from "drizzle-orm/libsql";
 
 import { groupAccess, groupInvitations, members, users } from "@/db/schema";
+import { generateId } from "@/lib/utils";
 import {
   getGroupInvitationExpiry,
   hashGroupInvitationToken,
 } from "@/lib/group-invitation-token";
+import { ensureSelfMember } from "@/lib/server/self-member";
 
 export type ShareGroupResult =
-  | { kind: "access-granted"; email: string; memberLinked: boolean }
+  | {
+      kind: "access-granted";
+      email: string;
+      memberLinked: boolean;
+      /** Set when no member was chosen and one was resolved from the account. */
+      memberName?: string;
+    }
   | {
       kind: "invitation-created";
       email: string;
@@ -45,6 +53,11 @@ type GroupSharingTransaction = {
     memberId: string,
     userId: string,
   ): Promise<boolean>;
+  /** Links or creates the account's own member when none was chosen. */
+  ensureSelfMember(
+    groupId: string,
+    userId: string,
+  ): Promise<{ memberId: string; name: string }>;
   createOrRotateInvitation(input: {
     id: string;
     groupId: string;
@@ -113,7 +126,13 @@ export async function shareGroup(
     });
 
     if (member === null) {
-      return { kind: "access-granted", email, memberLinked: false };
+      const selfMember = await tx.ensureSelfMember(input.groupId, user.id);
+      return {
+        kind: "access-granted",
+        email,
+        memberLinked: true,
+        memberName: selfMember.name,
+      };
     }
     if (member.userId === user.id) {
       return { kind: "access-granted", email, memberLinked: true };
@@ -232,6 +251,9 @@ export function createGroupSharingStore<
               .returning({ id: members.id });
             return linked.length === 1;
           },
+
+          ensureSelfMember: (groupId, userId) =>
+            ensureSelfMember(tx, { groupId, userId, generateId }),
 
           async createOrRotateInvitation(input) {
             await tx

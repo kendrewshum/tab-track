@@ -85,16 +85,14 @@ export function InviteUserForm({
           />
         </label>
         <label className="space-y-1" htmlFor={`${formId}-member`}>
-          <span className="block text-sm font-medium text-slate-700">
-            Ledger member <span className="font-normal text-slate-600">(optional)</span>
-          </span>
+          <span className="block text-sm font-medium text-slate-700">Joins as</span>
           <select
             id={`${formId}-member`}
             name="memberId"
             defaultValue=""
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500"
           >
-            <option value="">No linked member</option>
+            <option value="">A new member using their name</option>
             {choices.map((choice) => (
               <option key={choice.id} value={choice.id}>
                 {choice.name}

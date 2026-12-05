@@ -23,6 +23,8 @@ type CreateExpenseFormProps = {
   groupId: string;
   members: Member[];
   submissionToken: string;
+  /** The viewer's own member, preselected as the payer. */
+  defaultPaidById?: string | null;
   expense?: undefined;
 };
 
@@ -31,6 +33,7 @@ type EditExpenseFormProps = {
   members: Member[];
   expense: ExistingExpense;
   submissionToken?: never;
+  defaultPaidById?: never;
 };
 
 export function ExpenseForm({
@@ -38,6 +41,7 @@ export function ExpenseForm({
   members,
   expense,
   submissionToken: initialSubmissionToken,
+  defaultPaidById,
 }: CreateExpenseFormProps | EditExpenseFormProps) {
   const editing = !!expense;
   const total = expense?.amount ?? 0;
@@ -65,7 +69,11 @@ export function ExpenseForm({
   }, [editing]);
 
   const [amount, setAmount] = useState(editing ? String(expense.amount) : "");
-  const [paidById, setPaidById] = useState(editing ? expense.paidById : (members[0]?.id ?? ""));
+  const [paidById, setPaidById] = useState(
+    editing
+      ? expense.paidById
+      : (members.find((member) => member.id === defaultPaidById)?.id ?? members[0]?.id ?? "")
+  );
   const [splitType, setSplitType] = useState<SplitType>(editing ? expense.splitType : "equal");
   const [participants, setParticipants] = useState<Set<string>>(
     editing

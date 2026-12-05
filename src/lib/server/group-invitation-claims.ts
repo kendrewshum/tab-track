@@ -3,6 +3,7 @@ import type { LibSQLDatabase } from "drizzle-orm/libsql";
 
 import { groupAccess, groupInvitations, members } from "@/db/schema";
 import { hashGroupInvitationToken } from "@/lib/group-invitation-token";
+import { ensureSelfMember } from "@/lib/server/self-member";
 import { generateId } from "@/lib/utils";
 
 export const GROUP_INVITATION_CLAIM_MAX_ATTEMPTS = 10;
@@ -42,6 +43,8 @@ export type GroupInvitationClaimTransaction = {
     memberId: string,
     userId: string,
   ): Promise<boolean>;
+  /** Keeps, matches, or creates the account's own member in the group. */
+  ensureSelfMember(groupId: string, userId: string): Promise<void>;
 };
 
 export type GroupInvitationClaimStore = {
@@ -152,6 +155,10 @@ export async function claimGroupInvitation(
           }
         }
       }
+
+      // No member chosen, or the chosen one was claimed meanwhile: resolve the
+      // account's member from its display name so it never joins unlinked.
+      await tx.ensureSelfMember(invitation.groupId, input.user.id);
 
       return { kind: "claimed", groupId: invitation.groupId };
     });
@@ -311,6 +318,10 @@ export function createGroupInvitationClaimStore<
               .onConflictDoNothing({
                 target: [groupAccess.groupId, groupAccess.userId],
               });
+          },
+
+          async ensureSelfMember(groupId, userId) {
+            await ensureSelfMember(tx, { groupId, userId, generateId });
           },
 
           async linkMember(groupId, memberId, userId) {

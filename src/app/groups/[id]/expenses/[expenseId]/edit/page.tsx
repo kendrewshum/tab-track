@@ -5,6 +5,7 @@ export const dynamic = "force-dynamic";
 
 import { db } from "@/db";
 import { expenses, expenseSplits, groups, members } from "@/db/schema";
+import { memberInsertionOrder } from "@/db/member-order";
 import { requireGroupAccess } from "@/lib/server/session";
 import { ExpenseForm } from "../../new/expense-form";
 
@@ -28,7 +29,7 @@ export default async function EditExpensePage({
       ),
     }),
     db.select().from(expenseSplits).where(eq(expenseSplits.expenseId, expenseId)),
-    db.select().from(members).where(eq(members.groupId, id)),
+    db.select().from(members).where(eq(members.groupId, id)).orderBy(memberInsertionOrder),
   ]);
 
   if (!expense) notFound();

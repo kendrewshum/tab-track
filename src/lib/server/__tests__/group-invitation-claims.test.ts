@@ -190,7 +190,15 @@ function successfulClaimTransaction(): GroupInvitationClaimTransaction {
     markClaimed: async () => true,
     grantAccess: async () => undefined,
     linkMember: async () => false,
+    ensureSelfMember: async () => undefined,
   };
+}
+
+async function claimantMembers(db: TestDatabase) {
+  return db
+    .select({ id: members.id, groupId: members.groupId, name: members.name })
+    .from(members)
+    .where(eq(members.userId, "claimant"));
 }
 
 async function accessRows(db: TestDatabase) {
@@ -492,7 +500,7 @@ describe("group invitation claims", () => {
     ["cross-group member", "member-cross"],
     ["member linked to another account", "member-other"],
   ] as const)(
-    "succeeds access-only for an unavailable %s",
+    "joins under the account's own name for an unavailable %s",
     async (_description, memberId) => {
       const db = await createTestDatabase();
       await seedDatabase(db);
@@ -503,6 +511,9 @@ describe("group invitation claims", () => {
         groupId: "group-a",
       });
       await expect(accessRows(db)).resolves.toHaveLength(1);
+      await expect(claimantMembers(db)).resolves.toEqual([
+        expect.objectContaining({ groupId: "group-a", name: "Friend" }),
+      ]);
       if (memberId !== null) {
         const [member] = await db
           .select({ userId: members.userId })
@@ -513,7 +524,7 @@ describe("group invitation claims", () => {
     },
   );
 
-  it("succeeds access-only when the invited member was deleted", async () => {
+  it("joins under the account's own name when the invited member was deleted", async () => {
     const db = await createTestDatabase();
     await seedDatabase(db);
     await insertInvitation(db, { memberId: "member-open" });
@@ -524,6 +535,29 @@ describe("group invitation claims", () => {
       groupId: "group-a",
     });
     await expect(accessRows(db)).resolves.toHaveLength(1);
+    await expect(claimantMembers(db)).resolves.toEqual([
+      expect.objectContaining({ groupId: "group-a", name: "Friend" }),
+    ]);
+  });
+
+  it("links the one unclaimed member named like the account when no member was chosen", async () => {
+    const db = await createTestDatabase();
+    await seedDatabase(db);
+    await db.insert(members).values({
+      id: "member-friend-placeholder",
+      groupId: "group-a",
+      name: "  friend ",
+      userId: null,
+    });
+    await insertInvitation(db, { memberId: null });
+
+    await expect(claim(db)).resolves.toEqual({
+      kind: "claimed",
+      groupId: "group-a",
+    });
+    await expect(claimantMembers(db)).resolves.toEqual([
+      expect.objectContaining({ id: "member-friend-placeholder" }),
+    ]);
   });
 
   it("preserves an account's existing member link instead of moving it", async () => {
@@ -550,6 +584,7 @@ describe("group invitation claims", () => {
         expect.objectContaining({ id: "member-second", userId: "claimant" }),
       ]),
     );
+    await expect(claimantMembers(db)).resolves.toHaveLength(1);
   });
 
   it.each([1, 2, 3])(

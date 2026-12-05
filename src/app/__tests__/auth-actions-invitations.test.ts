@@ -319,6 +319,21 @@ describe("inviteUserToGroupAction", () => {
     expect(mocks.revalidatePath).toHaveBeenCalledTimes(2);
   });
 
+  test("names the member a registered account joined as when none was selected", async () => {
+    mocks.shareGroup.mockResolvedValue({
+      kind: "access-granted",
+      email: "friend@example.com",
+      memberLinked: true,
+      memberName: "Friend",
+    });
+
+    await expect(
+      inviteUserToGroupAction("group-1", {}, invitationForm()),
+    ).resolves.toEqual({
+      success: "Shared with friend@example.com. They joined as Friend.",
+    });
+  });
+
   test("includes a nonfatal warning when access succeeds but the selected member is not linked", async () => {
     mocks.shareGroup.mockResolvedValue({
       kind: "access-granted",
@@ -880,7 +895,7 @@ describe("InviteUserForm", () => {
     vi.unstubAllGlobals();
   });
 
-  test("renders the optional unlinked ledger member choices", () => {
+  test("defaults to a new member and offers the unlinked ledger members", () => {
     const tree = InviteUserForm({
       groupId: "group-1",
       choices: [
@@ -901,7 +916,7 @@ describe("InviteUserForm", () => {
         label: textContent(option.props.children),
       })),
     ).toEqual([
-      { value: "", label: "No linked member" },
+      { value: "", label: "A new member using their name" },
       { value: "member-2", label: "Bea" },
       { value: "member-1", label: "Alex" },
     ]);

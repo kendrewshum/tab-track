@@ -241,6 +241,10 @@ export async function inviteUserToGroupAction(
     };
   }
 
+  if (result.memberName) {
+    return { success: `Shared with ${result.email}. They joined as ${result.memberName}.` };
+  }
+
   if (!result.memberLinked && parsed.data.memberId !== null) {
     return {
       success:

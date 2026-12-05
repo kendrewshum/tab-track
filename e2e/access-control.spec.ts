@@ -34,8 +34,8 @@ async function createGroupForSignedInUser(
 ) {
   await page.goto("/groups/new");
   await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill(name);
-  await page.getByPlaceholder("Member 1").fill(memberNames[0]);
-  await page.getByPlaceholder("Member 2").fill(memberNames[1]);
+  await page.getByLabel("Your name in this group").fill(memberNames[0]);
+  await page.getByPlaceholder("Friend 1").fill(memberNames[1]);
   await page.getByRole("button", { name: "Create Group" }).click();
   await page.waitForURL((url) => extractCreatedGroupId(url.toString()) !== null);
 
