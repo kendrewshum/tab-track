@@ -189,7 +189,6 @@ function successfulClaimTransaction(): GroupInvitationClaimTransaction {
     findActiveInvitation: async () => activeInvitation(),
     markClaimed: async () => true,
     grantAccess: async () => undefined,
-    linkMember: async () => false,
     ensureSelfMember: async () => undefined,
   };
 }
@@ -632,7 +631,7 @@ describe("group invitation claims", () => {
     },
   );
 
-  it.each(["grantAccess", "linkMember"] as const)(
+  it.each(["grantAccess", "ensureSelfMember"] as const)(
     "rolls back the claim and access after an unexpected %s failure",
     async (failingMethod) => {
       const db = await createTestDatabase();

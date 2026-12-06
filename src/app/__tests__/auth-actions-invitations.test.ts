@@ -174,7 +174,7 @@ describe("inviteUserToGroupAction", () => {
     mocks.shareGroup.mockResolvedValue({
       kind: "access-granted",
       email: "friend@example.com",
-      memberLinked: true,
+      memberName: null,
     });
     mocks.useActionState.mockReturnValue([{}, vi.fn(), false]);
     mocks.useEffect.mockImplementation(() => undefined);
@@ -305,11 +305,11 @@ describe("inviteUserToGroupAction", () => {
     ]);
   });
 
-  test("maps unlinked access without a selected member as ordinary success", async () => {
+  test("maps access without a resolved member as ordinary success", async () => {
     mocks.shareGroup.mockResolvedValue({
       kind: "access-granted",
       email: "friend@example.com",
-      memberLinked: false,
+      memberName: null,
     });
 
     await expect(
@@ -319,11 +319,10 @@ describe("inviteUserToGroupAction", () => {
     expect(mocks.revalidatePath).toHaveBeenCalledTimes(2);
   });
 
-  test("names the member a registered account joined as when none was selected", async () => {
+  test("names the member a registered account joined as", async () => {
     mocks.shareGroup.mockResolvedValue({
       kind: "access-granted",
       email: "friend@example.com",
-      memberLinked: true,
       memberName: "Friend",
     });
 
@@ -332,27 +331,6 @@ describe("inviteUserToGroupAction", () => {
     ).resolves.toEqual({
       success: "Shared with friend@example.com. They joined as Friend.",
     });
-  });
-
-  test("includes a nonfatal warning when access succeeds but the selected member is not linked", async () => {
-    mocks.shareGroup.mockResolvedValue({
-      kind: "access-granted",
-      email: "friend@example.com",
-      memberLinked: false,
-    });
-
-    await expect(
-      inviteUserToGroupAction(
-        "group-1",
-        {},
-        invitationForm("friend@example.com", "member-1"),
-      ),
-    ).resolves.toEqual({
-      success:
-        "Shared with friend@example.com. Access was granted, but no ledger member was linked.",
-    });
-
-    expect(mocks.revalidatePath).toHaveBeenCalledTimes(2);
   });
 
   test("returns a one-time raw invitation path without exposing a hash", async () => {

@@ -72,7 +72,7 @@ export function ExpenseForm({
   const [paidById, setPaidById] = useState(
     editing
       ? expense.paidById
-      : (members.find((member) => member.id === defaultPaidById)?.id ?? members[0]?.id ?? "")
+      : (defaultPaidById ?? members[0]?.id ?? "")
   );
   const [splitType, setSplitType] = useState<SplitType>(editing ? expense.splitType : "equal");
   const [participants, setParticipants] = useState<Set<string>>(

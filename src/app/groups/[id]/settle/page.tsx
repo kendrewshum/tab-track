@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 import { db } from "@/db";
 import { expenseRevisions, expenseSplits, expenses, groups, members, settlements } from "@/db/schema";
-import { memberInsertionOrder } from "@/db/member-order";
+import { listGroupMembers } from "@/db/member-order";
 import { calculateBalances, simplifyDebts } from "@/lib/balances";
 import { formatCurrency, formatDate, today } from "@/lib/format";
 import { requireGroupAccess } from "@/lib/server/session";
@@ -40,7 +40,7 @@ export default async function SettlePage({
     ExpenseRow[],
     SettlementRow[],
   ] = await Promise.all([
-    db.select().from(members).where(eq(members.groupId, id)).orderBy(memberInsertionOrder),
+    listGroupMembers(db, id),
     db
       .select()
       .from(expenses)

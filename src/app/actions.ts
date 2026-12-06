@@ -215,7 +215,7 @@ export async function claimSelfMemberAction(groupId: string, formData: FormData)
   const choice = String(formData.get("memberId") ?? "").trim();
   if (!choice) return;
 
-  const result = await claimSelfMember(db, {
+  const claimed = await claimSelfMember(db, {
     groupId,
     userId: user.id,
     memberId: choice === NEW_SELF_MEMBER_VALUE ? null : choice,
@@ -223,7 +223,7 @@ export async function claimSelfMemberAction(groupId: string, formData: FormData)
   });
 
   revalidatePath(`/groups/${groupId}`);
-  if (result.kind === "unavailable") {
+  if (!claimed) {
     redirect(`/groups/${groupId}?selfMember=unavailable`);
   }
   redirect(`/groups/${groupId}`);

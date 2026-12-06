@@ -241,19 +241,11 @@ export async function inviteUserToGroupAction(
     };
   }
 
-  if (result.memberName) {
-    return { success: `Shared with ${result.email}. They joined as ${result.memberName}.` };
-  }
-
-  if (!result.memberLinked && parsed.data.memberId !== null) {
-    return {
-      success:
-        `Shared with ${result.email}. ` +
-        "Access was granted, but no ledger member was linked.",
-    };
-  }
-
-  return { success: `Shared with ${result.email}.` };
+  return {
+    success: result.memberName
+      ? `Shared with ${result.email}. They joined as ${result.memberName}.`
+      : `Shared with ${result.email}.`,
+  };
 }
 
 export async function setMemberAccountLinkAction(

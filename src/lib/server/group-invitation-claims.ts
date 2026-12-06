@@ -1,7 +1,7 @@
-import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import type { LibSQLDatabase } from "drizzle-orm/libsql";
 
-import { groupAccess, groupInvitations, members } from "@/db/schema";
+import { groupAccess, groupInvitations } from "@/db/schema";
 import { hashGroupInvitationToken } from "@/lib/group-invitation-token";
 import { ensureSelfMember } from "@/lib/server/self-member";
 import { generateId } from "@/lib/utils";
@@ -38,13 +38,12 @@ export type GroupInvitationClaimTransaction = {
     now: number;
   }): Promise<boolean>;
   grantAccess(groupId: string, userId: string): Promise<void>;
-  linkMember(
+  /** Keeps, links (preferring the invited member) or creates the account's member. */
+  ensureSelfMember(
     groupId: string,
-    memberId: string,
     userId: string,
-  ): Promise<boolean>;
-  /** Keeps, matches, or creates the account's own member in the group. */
-  ensureSelfMember(groupId: string, userId: string): Promise<void>;
+    preferredMemberId: string | null,
+  ): Promise<void>;
 };
 
 export type GroupInvitationClaimStore = {
@@ -142,23 +141,17 @@ export async function claimGroupInvitation(
 
       await tx.grantAccess(invitation.groupId, input.user.id);
 
-      if (invitation.memberId !== null) {
-        try {
-          await tx.linkMember(
-            invitation.groupId,
-            invitation.memberId,
-            input.user.id,
-          );
-        } catch (error) {
-          if (!store.isMemberLinkUniqueConflict(error)) {
-            throw error;
-          }
+      try {
+        await tx.ensureSelfMember(
+          invitation.groupId,
+          input.user.id,
+          invitation.memberId,
+        );
+      } catch (error) {
+        if (!store.isMemberLinkUniqueConflict(error)) {
+          throw error;
         }
       }
-
-      // No member chosen, or the chosen one was claimed meanwhile: resolve the
-      // account's member from its display name so it never joins unlinked.
-      await tx.ensureSelfMember(invitation.groupId, input.user.id);
 
       return { kind: "claimed", groupId: invitation.groupId };
     });
@@ -320,37 +313,13 @@ export function createGroupInvitationClaimStore<
               });
           },
 
-          async ensureSelfMember(groupId, userId) {
-            await ensureSelfMember(tx, { groupId, userId, generateId });
-          },
-
-          async linkMember(groupId, memberId, userId) {
-            const [existingLink] = await tx
-              .select({ id: members.id })
-              .from(members)
-              .where(
-                and(
-                  eq(members.groupId, groupId),
-                  eq(members.userId, userId),
-                ),
-              )
-              .limit(1);
-            if (existingLink && existingLink.id !== memberId) {
-              return false;
-            }
-
-            const linked = await tx
-              .update(members)
-              .set({ userId })
-              .where(
-                and(
-                  eq(members.groupId, groupId),
-                  eq(members.id, memberId),
-                  or(isNull(members.userId), eq(members.userId, userId)),
-                ),
-              )
-              .returning({ id: members.id });
-            return linked.length === 1;
+          async ensureSelfMember(groupId, userId, preferredMemberId) {
+            await ensureSelfMember(tx, {
+              groupId,
+              userId,
+              preferredMemberId,
+              generateId,
+            });
           },
         }),
       ),

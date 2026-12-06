@@ -60,7 +60,7 @@ describe("ensureSelfMember", () => {
 
     await expect(
       ensureSelfMember(db, { groupId: "group-a", userId: "sam", generateId: idSequence() }),
-    ).resolves.toEqual({ memberId: "generated-1", name: "Sam Lee", outcome: "created" });
+    ).resolves.toEqual({ id: "generated-1", name: "Sam Lee" });
     await expect(membersOf(db, "sam")).resolves.toEqual([
       { id: "generated-1", groupId: "group-a", name: "Sam Lee" },
     ]);
@@ -71,7 +71,7 @@ describe("ensureSelfMember", () => {
 
     await expect(
       ensureSelfMember(db, { groupId: "group-b", userId: "sam", generateId: idSequence() }),
-    ).resolves.toEqual({ memberId: "b-sam", name: "sam lee", outcome: "linked" });
+    ).resolves.toEqual({ id: "b-sam", name: "sam lee" });
     await expect(membersOf(db, "sam")).resolves.toEqual([
       { id: "b-sam", groupId: "group-b", name: "sam lee" },
     ]);
@@ -83,7 +83,7 @@ describe("ensureSelfMember", () => {
 
     await expect(
       ensureSelfMember(db, { groupId: "group-b", userId: "sam", generateId: idSequence() }),
-    ).resolves.toMatchObject({ outcome: "created", name: "Sam Lee" });
+    ).resolves.toEqual({ id: "generated-1", name: "Sam Lee" });
   });
 
   it("never takes a member already linked to another account", async () => {
@@ -92,7 +92,7 @@ describe("ensureSelfMember", () => {
 
     await expect(
       ensureSelfMember(db, { groupId: "group-a", userId: "sam", generateId: idSequence() }),
-    ).resolves.toMatchObject({ outcome: "created", name: "Other" });
+    ).resolves.toEqual({ id: "generated-1", name: "Other" });
     await expect(membersOf(db, "other")).resolves.toEqual([
       { id: "a-other", groupId: "group-a", name: "Other" },
     ]);
@@ -105,8 +105,56 @@ describe("ensureSelfMember", () => {
     await ensureSelfMember(db, { groupId: "group-a", userId: "sam", generateId });
     await expect(
       ensureSelfMember(db, { groupId: "group-a", userId: "sam", generateId }),
-    ).resolves.toEqual({ memberId: "generated-1", name: "Sam Lee", outcome: "existing" });
+    ).resolves.toEqual({ id: "generated-1", name: "Sam Lee" });
     await expect(membersOf(db, "sam")).resolves.toHaveLength(1);
+  });
+
+  it("links the preferred unclaimed member ahead of a name match", async () => {
+    const db = await createTestDatabase();
+    await db.insert(members).values({ id: "a-sam", groupId: "group-a", name: "Sam Lee" });
+
+    await expect(
+      ensureSelfMember(db, {
+        groupId: "group-a",
+        userId: "sam",
+        preferredMemberId: "a-open",
+        generateId: idSequence(),
+      }),
+    ).resolves.toEqual({ id: "a-open", name: "Alex" });
+  });
+
+  it.each([
+    ["claimed by another account", "a-other"],
+    ["in another group", "b-sam"],
+  ])("ignores a preferred member that is %s", async (_description, preferredMemberId) => {
+    const db = await createTestDatabase();
+
+    await expect(
+      ensureSelfMember(db, {
+        groupId: "group-a",
+        userId: "sam",
+        preferredMemberId,
+        generateId: idSequence(),
+      }),
+    ).resolves.toEqual({ id: "generated-1", name: "Sam Lee" });
+    await expect(membersOf(db, "sam")).resolves.toEqual([
+      { id: "generated-1", groupId: "group-a", name: "Sam Lee" },
+    ]);
+  });
+
+  it("keeps an existing link rather than moving to the preferred member", async () => {
+    const db = await createTestDatabase();
+    await db.update(members).set({ userId: "sam" }).where(eq(members.id, "a-open"));
+    await db.insert(members).values({ id: "a-new", groupId: "group-a", name: "New" });
+
+    await expect(
+      ensureSelfMember(db, {
+        groupId: "group-a",
+        userId: "sam",
+        preferredMemberId: "a-new",
+        generateId: idSequence(),
+      }),
+    ).resolves.toEqual({ id: "a-open", name: "Alex" });
   });
 });
 
@@ -121,7 +169,7 @@ describe("claimSelfMember", () => {
         memberId: "a-open",
         generateId: idSequence(),
       }),
-    ).resolves.toEqual({ kind: "linked", memberId: "a-open" });
+    ).resolves.toBe(true);
     await expect(membersOf(db, "sam")).resolves.toEqual([
       { id: "a-open", groupId: "group-a", name: "Alex" },
     ]);
@@ -136,7 +184,7 @@ describe("claimSelfMember", () => {
 
     await expect(
       claimSelfMember(db, { groupId: "group-a", userId: "sam", memberId, generateId: idSequence() }),
-    ).resolves.toEqual({ kind: "unavailable" });
+    ).resolves.toBe(false);
     await expect(membersOf(db, "sam")).resolves.toEqual([]);
   });
 
@@ -145,7 +193,7 @@ describe("claimSelfMember", () => {
 
     await expect(
       claimSelfMember(db, { groupId: "group-a", userId: "sam", memberId: null, generateId: idSequence() }),
-    ).resolves.toEqual({ kind: "created", memberId: "generated-1" });
+    ).resolves.toBe(true);
     await expect(membersOf(db, "sam")).resolves.toEqual([
       { id: "generated-1", groupId: "group-a", name: "Sam Lee" },
     ]);
@@ -157,7 +205,7 @@ describe("claimSelfMember", () => {
 
     await expect(
       claimSelfMember(db, { groupId: "group-a", userId: "sam", memberId: null, generateId: idSequence() }),
-    ).resolves.toEqual({ kind: "already-linked", memberId: "a-open" });
+    ).resolves.toBe(true);
     await expect(membersOf(db, "sam")).resolves.toHaveLength(1);
   });
 });

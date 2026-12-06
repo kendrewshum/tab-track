@@ -4,8 +4,8 @@ import { eq } from "drizzle-orm";
 export const dynamic = "force-dynamic";
 
 import { db } from "@/db";
-import { groups, members } from "@/db/schema";
-import { memberInsertionOrder } from "@/db/member-order";
+import { groups } from "@/db/schema";
+import { listGroupMembers } from "@/db/member-order";
 import { requireGroupAccess } from "@/lib/server/session";
 import { generateId } from "@/lib/utils";
 import { ExpenseForm } from "./expense-form";
@@ -21,7 +21,7 @@ export default async function NewExpensePage({
   const group = await db.query.groups.findFirst({ where: eq(groups.id, id) });
   if (!group) notFound();
 
-  const groupMembers = await db.select().from(members).where(eq(members.groupId, id)).orderBy(memberInsertionOrder);
+  const groupMembers = await listGroupMembers(db, id);
   if (groupMembers.length === 0) notFound();
   const submissionToken = generateId();
 

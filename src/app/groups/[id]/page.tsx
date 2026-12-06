@@ -17,7 +17,7 @@ import {
   settlements,
   users,
 } from "@/db/schema";
-import { memberInsertionOrder } from "@/db/member-order";
+import { listGroupMembers } from "@/db/member-order";
 import { calculateBalances, simplifyDebts } from "@/lib/balances";
 import { getAccessManagementStatus } from "@/lib/access-management-status";
 import { formatCurrency, formatDate } from "@/lib/format";
@@ -74,7 +74,7 @@ export default async function GroupPage({
     ExpenseRow[],
     SettlementRow[],
   ] = await Promise.all([
-    db.select().from(members).where(eq(members.groupId, id)).orderBy(memberInsertionOrder),
+    listGroupMembers(db, id),
     db
       .select()
       .from(expenses)
@@ -188,9 +188,7 @@ export default async function GroupPage({
   const debts = simplifyDebts(balances);
   const memberMap = new Map(groupMembers.map((m) => [m.id, m.name]));
   const userMemberId = groupMembers.find((m) => m.userId === user.id)?.id ?? null;
-  const unclaimedMembers = groupMembers
-    .filter((member) => member.userId === null)
-    .map((member) => ({ id: member.id, name: member.name }));
+  const unclaimedMembers = groupMembers.filter((member) => member.userId === null);
   const totalSpend = groupExpenses.reduce((s, e) => s + e.amount, 0);
   const editedExpenseIds = new Set(groupExpenseRevisions.map((revision) => revision.expenseId));
   const postSettlementEditedExpenseIds = getPostSettlementEditedExpenseIds(
@@ -606,9 +604,7 @@ export default async function GroupPage({
                           {invitation.email}
                         </p>
                         <p className="mt-1 text-xs text-slate-500">
-                          {invitation.memberName
-                            ? `Joins as: ${invitation.memberName}`
-                            : "Joins as: a new member using their name"}
+                          {`Joins as: ${invitation.memberName ?? "a new member using their name"}`}
                         </p>
                         <p className="mt-1 text-xs text-slate-500">
                           Expires{" "}

@@ -4,7 +4,6 @@ import {
   FALLBACK_MEMBER_NAME,
   findUniqueNameMatch,
   normalizeMemberName,
-  planSelfMember,
   toMemberName,
 } from "@/lib/member-identity";
 
@@ -45,31 +44,5 @@ describe("findUniqueNameMatch", () => {
 
   it("does not treat a partial name as a match", () => {
     expect(findUniqueNameMatch("Alexandra", members)).toBeNull();
-  });
-});
-
-describe("planSelfMember", () => {
-  it("links a uniquely matching unclaimed member", () => {
-    expect(
-      planSelfMember({ displayName: "Alex", unclaimedMembers: [{ id: "a", name: "alex" }] }),
-    ).toEqual({ kind: "link", memberId: "a" });
-  });
-
-  it("creates a member named after the account when nothing matches", () => {
-    expect(
-      planSelfMember({ displayName: " Sam ", unclaimedMembers: [{ id: "a", name: "Alex" }] }),
-    ).toEqual({ kind: "create", name: "Sam" });
-  });
-
-  it("creates a member when the name is ambiguous", () => {
-    expect(
-      planSelfMember({
-        displayName: "Sam",
-        unclaimedMembers: [
-          { id: "a", name: "Sam" },
-          { id: "b", name: "sam" },
-        ],
-      }),
-    ).toEqual({ kind: "create", name: "Sam" });
   });
 });

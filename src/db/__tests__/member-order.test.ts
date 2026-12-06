@@ -2,12 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { memberInsertionOrder } from "@/db/member-order";
+import { listGroupMembers } from "@/db/member-order";
 import { groups, members, users } from "@/db/schema";
 
 const cleanups: Array<() => void> = [];
@@ -16,7 +15,7 @@ afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()?.();
 });
 
-describe("memberInsertionOrder", () => {
+describe("listGroupMembers", () => {
   it("lists a linked creator before unlinked members added after it", async () => {
     const tempDir = mkdtempSync(path.join(tmpdir(), "tab-track-member-order-"));
     const client = createClient({ url: `file:${path.join(tempDir, "test.db")}` });
@@ -40,11 +39,7 @@ describe("memberInsertionOrder", () => {
       { id: "m-carol", groupId: "group", name: "Carol" },
     ]);
 
-    const rows = await db
-      .select({ name: members.name })
-      .from(members)
-      .where(eq(members.groupId, "group"))
-      .orderBy(memberInsertionOrder);
+    const rows = await listGroupMembers(db, "group");
 
     expect(rows.map((row) => row.name)).toEqual(["Creator", "Bob", "Carol"]);
   });
