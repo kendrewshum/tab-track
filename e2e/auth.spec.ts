@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { signIn, signUpAndLogin } from "./helpers";
+import { legacyFriendEmail } from "./legacy-access";
 
 function appAccessSection(page: Page) {
   return page
@@ -125,10 +126,10 @@ test.describe("Authentication and legacy group access", () => {
 
   test("a mapped legacy user sees the existing Austin 2026 group and its expenses", async ({
     page,
-  }) => {
+  }, testInfo) => {
     await signUpAndLogin(page, {
       displayName: "Austin Friend",
-      email: "friend@example.com",
+      email: legacyFriendEmail(testInfo.project.name),
     });
 
     await expect(page.getByRole("link", { name: /Austin 2026/i })).toBeVisible();
@@ -144,10 +145,7 @@ test.describe("Authentication and legacy group access", () => {
   });
 
   test("an unmapped user does not see the legacy Austin 2026 group", async ({ page }) => {
-    await signUpAndLogin(page, {
-      displayName: "Other Friend",
-      email: "other@example.com",
-    });
+    await signUpAndLogin(page, { displayName: "Other Friend" });
 
     await expect(page.getByRole("link", { name: /Austin 2026/i })).toHaveCount(0);
   });

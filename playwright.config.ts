@@ -1,7 +1,20 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices, type Project } from "@playwright/test";
 import path from "path";
 
+import { legacyFriendEmail } from "./e2e/legacy-access";
+
 const testDbPath = path.resolve(__dirname, "e2e-test.db");
+
+const projects: Project[] = [
+  {
+    name: "Desktop Chrome",
+    use: { ...devices["Desktop Chrome"] },
+  },
+  {
+    name: "iPhone 14",
+    use: { ...devices["iPhone 14"] },
+  },
+];
 
 // E2E tests run against a dedicated SQLite file that is wiped and recreated
 // before every test run (see e2e/setup-db.mjs). Tests run sequentially
@@ -20,16 +33,7 @@ export default defineConfig({
     trace: "on-first-retry",
   },
 
-  projects: [
-    {
-      name: "Desktop Chrome",
-      use: { ...devices["Desktop Chrome"] },
-    },
-    {
-      name: "iPhone 14",
-      use: { ...devices["iPhone 14"] },
-    },
-  ],
+  projects,
 
   webServer: {
     // setup-db.mjs wipes and recreates the test DB, then the dev server
@@ -43,8 +47,13 @@ export default defineConfig({
       APP_INVITE_CODE: "test-invite-code",
       AUTH_SECRET: "test-auth-secret-for-playwright",
       E2E_ALLOW_INSECURE_GROUP_INVITATION_COOKIE: "1",
-      LEGACY_GROUP_ACCESS_MAP:
-        '[{"groupName":"Austin 2026","ownerEmail":"owner@example.com","memberEmails":["friend@example.com"]}]',
+      LEGACY_GROUP_ACCESS_MAP: JSON.stringify([
+        {
+          groupName: "Austin 2026",
+          ownerEmail: "owner@example.com",
+          memberEmails: projects.map((project) => legacyFriendEmail(project.name ?? "")),
+        },
+      ]),
       TURSO_DATABASE_URL: `file:${testDbPath}`,
     },
   },
