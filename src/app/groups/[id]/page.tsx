@@ -23,6 +23,8 @@ import { getAccessManagementStatus } from "@/lib/access-management-status";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { buildPendingInvitationRows } from "@/lib/group-invitations";
 import { buildAccountMemberLinkRows } from "@/lib/member-account-links";
+import { getGroupShareLinkPath } from "@/lib/group-share-link-token";
+import { findGroupShareLinkId } from "@/lib/server/group-share-links";
 import { listReservedMemberIds } from "@/lib/server/self-member";
 import { requireGroupAccess } from "@/lib/server/session";
 import {
@@ -37,7 +39,7 @@ import { MemberAvatar } from "@/components/member-avatar";
 import { PendingSubmitButton } from "@/components/pending-submit-button";
 import { DeleteGroupButton } from "./delete-group-button";
 import { ConfirmDeleteButton } from "./confirm-delete-button";
-import { InviteUserForm } from "./invite-user-form";
+import { GroupShareLinkPanel } from "./group-share-link-panel";
 import { MemberAccountLinkForm } from "./member-account-link-form";
 import { AccessManagementAction } from "./access-management-action";
 import { AccessManagementStatus } from "./access-management-status";
@@ -87,7 +89,7 @@ export default async function GroupPage({
   const ownerManagementData = canManageGroup
     ? await (async () => {
         const invitationQueryNow = Date.now();
-        const [accessRows, invitationRows] = await Promise.all([
+        const [accessRows, invitationRows, shareLinkId] = await Promise.all([
           db
           .select({
             accessId: groupAccess.id,
@@ -121,7 +123,9 @@ export default async function GroupPage({
                 gt(groupInvitations.expiresAt, invitationQueryNow),
               ),
             ),
+          findGroupShareLinkId(db, id),
         ]);
+        const secret = process.env.AUTH_SECRET;
 
         return {
           accountMemberLinkRows: buildAccountMemberLinkRows(
@@ -129,24 +133,19 @@ export default async function GroupPage({
             groupMembers,
           ),
           pendingInvitationRows: buildPendingInvitationRows(invitationRows),
+          sharePath:
+            shareLinkId && secret?.trim()
+              ? getGroupShareLinkPath(shareLinkId, secret)
+              : null,
         };
       })()
     : {
         accountMemberLinkRows: [],
         pendingInvitationRows: [],
+        sharePath: null,
       };
-  const { accountMemberLinkRows, pendingInvitationRows } = ownerManagementData;
-  const inviteMemberChoices = canManageGroup
-    ? groupMembers
-        .filter((member) => member.userId === null)
-        .map((member) => ({ id: member.id, name: member.name }))
-        .sort(
-          (left, right) =>
-            left.name.localeCompare(right.name, "en", {
-              sensitivity: "base",
-            }) || left.id.localeCompare(right.id),
-        )
-    : [];
+  const { accountMemberLinkRows, pendingInvitationRows, sharePath } =
+    ownerManagementData;
 
   const groupExpenses = allGroupExpenses.filter((expense) => expense.deletedAt === null);
   const expenseIds = allGroupExpenses.map((expense) => expense.id);
@@ -556,10 +555,8 @@ export default async function GroupPage({
           <h2 className="font-semibold text-slate-900 mb-3">App Access</h2>
           <AccessManagementStatus message={accessManagementStatus ?? null} />
           <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <p className="text-sm text-slate-500 mb-3">
-              Share by email. People without an account get an invite link.
-            </p>
-            <InviteUserForm groupId={id} choices={inviteMemberChoices} />
+            <h3 className="mb-2 text-sm font-medium text-slate-900">Group link</h3>
+            <GroupShareLinkPanel key={sharePath ?? "off"} groupId={id} sharePath={sharePath} />
             <div className="mt-4 border-t border-slate-100 pt-4">
               <h3 className="text-sm font-medium text-slate-900">Accounts</h3>
               <div className="mt-3 space-y-3">
@@ -589,6 +586,7 @@ export default async function GroupPage({
                           groupId={id}
                           targetId={account.accessId}
                           email={account.email}
+                          shareLinkOn={sharePath !== null}
                         />
                       </div>
                     ) : null}

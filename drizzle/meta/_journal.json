@@ -71,6 +71,13 @@
       "when": 1785449603211,
       "tag": "0009_special_spot",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796570408610,
+      "tag": "0010_group_share_links",
+      "breakpoints": true
     }
   ]
 }

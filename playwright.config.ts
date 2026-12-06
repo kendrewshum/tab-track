@@ -1,9 +1,7 @@
 import { defineConfig, devices, type Project } from "@playwright/test";
-import path from "path";
 
 import { legacyFriendEmail } from "./e2e/legacy-access";
-
-const testDbPath = path.resolve(__dirname, "e2e-test.db");
+import { E2E_AUTH_SECRET, E2E_DATABASE_PATH } from "./e2e/test-env";
 
 const projects: Project[] = [
   {
@@ -45,7 +43,7 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       APP_INVITE_CODE: "test-invite-code",
-      AUTH_SECRET: "test-auth-secret-for-playwright",
+      AUTH_SECRET: E2E_AUTH_SECRET,
       E2E_ALLOW_INSECURE_GROUP_INVITATION_COOKIE: "1",
       LEGACY_GROUP_ACCESS_MAP: JSON.stringify([
         {
@@ -54,7 +52,7 @@ export default defineConfig({
           memberEmails: projects.map((project) => legacyFriendEmail(project.name ?? "")),
         },
       ]),
-      TURSO_DATABASE_URL: `file:${testDbPath}`,
+      TURSO_DATABASE_URL: `file:${E2E_DATABASE_PATH}`,
     },
   },
 });

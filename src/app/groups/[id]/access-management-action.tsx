@@ -4,7 +4,9 @@ import * as React from "react";
 
 import {
   cancelGroupInvitationAction,
+  resetGroupShareLinkAction,
   revokeGroupAccessAction,
+  turnOffGroupShareLinkAction,
   type AccessManagementFormState,
 } from "@/app/auth-actions";
 
@@ -16,41 +18,81 @@ type AccessManagementActionProps =
       groupId: string;
       targetId: string;
       email: string;
+      /** The group link is on, so they could rejoin with it. */
+      shareLinkOn?: boolean;
     }
   | {
       kind: "cancel";
       groupId: string;
       targetId: string;
       email: string;
+    }
+  | {
+      kind: "reset-link" | "turn-off-link";
+      groupId: string;
     };
 
-const actionContent = {
+type Kind = AccessManagementActionProps["kind"];
+type PropsFor<K extends Kind> = Extract<AccessManagementActionProps, { kind: K }>;
+
+const kinds: {
+  [K in Kind]: {
+    action: typeof revokeGroupAccessAction;
+    /** Hidden input that names the access or invitation being changed. */
+    targetField?: string;
+    triggerLabel: string;
+    confirmLabel: string;
+    keepLabel: string;
+    pendingLabel: string;
+    guidance: (props: PropsFor<K>) => string;
+  };
+} = {
   revoke: {
+    action: revokeGroupAccessAction,
+    targetField: "accessId",
     triggerLabel: "Remove access",
     confirmLabel: "Confirm remove",
     keepLabel: "Keep access",
     pendingLabel: "Removing...",
+    guidance: ({ email, shareLinkOn }) =>
+      `Remove app access for ${email}? Their name and history stay in the group.${
+        shareLinkOn ? " They can rejoin with the group link until you reset it." : ""
+      }`,
   },
   cancel: {
+    action: cancelGroupInvitationAction,
+    targetField: "invitationId",
     triggerLabel: "Cancel invitation",
     confirmLabel: "Confirm cancel",
     keepLabel: "Keep invitation",
     pendingLabel: "Cancelling...",
+    guidance: ({ email }) =>
+      `Cancel the invitation for ${email}? The current link will stop working.`,
   },
-} as const;
+  "reset-link": {
+    action: resetGroupShareLinkAction,
+    triggerLabel: "Reset link",
+    confirmLabel: "Confirm reset",
+    keepLabel: "Keep link",
+    pendingLabel: "Resetting...",
+    guidance: () =>
+      "Reset the group link? The current link stops working. People already in the group keep their access.",
+  },
+  "turn-off-link": {
+    action: turnOffGroupShareLinkAction,
+    triggerLabel: "Turn off",
+    confirmLabel: "Confirm turn off",
+    keepLabel: "Keep link",
+    pendingLabel: "Turning off...",
+    guidance: () =>
+      "Turn off the group link? Nobody new can join with it. People already in the group keep their access.",
+  },
+};
 
-export function AccessManagementAction({
-  kind,
-  groupId,
-  targetId,
-  email,
-}: AccessManagementActionProps) {
-  const serverAction =
-    kind === "revoke"
-      ? revokeGroupAccessAction
-      : cancelGroupInvitationAction;
+export function AccessManagementAction(props: AccessManagementActionProps) {
+  const { kind, groupId } = props;
   const [state, action, pending] = React.useActionState(
-    serverAction.bind(null, groupId),
+    kinds[kind].action.bind(null, groupId),
     initialState,
   );
   const [confirming, setConfirming] = React.useState(false);
@@ -61,7 +103,7 @@ export function AccessManagementAction({
   const restoreTriggerFocusRef = React.useRef(false);
   const wasConfirmingRef = React.useRef(false);
   const guidanceId = React.useId();
-  const content = actionContent[kind];
+  const content = kinds[kind];
   const currentSubmissionComplete =
     awaitingResult && !pending && state !== submittedStateRef.current;
 
@@ -96,10 +138,9 @@ export function AccessManagementAction({
     setConfirming(false);
   }
 
-  const guidance =
-    kind === "revoke"
-      ? `Remove app access for ${email}? Their name and history stay in the group.`
-      : `Cancel the invitation for ${email}? The current link will stop working.`;
+  const guidance = (content.guidance as (props: AccessManagementActionProps) => string)(
+    props,
+  );
 
   return (
     <div className="min-w-0">
@@ -109,11 +150,9 @@ export function AccessManagementAction({
           onSubmit={markSubmissionStarted}
           className="min-w-0 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3"
         >
-          <input
-            type="hidden"
-            name={kind === "revoke" ? "accessId" : "invitationId"}
-            value={targetId}
-          />
+          {"targetId" in props && content.targetField ? (
+            <input type="hidden" name={content.targetField} value={props.targetId} />
+          ) : null}
           <p
             id={guidanceId}
             className="break-words text-sm text-slate-700"

@@ -4,10 +4,12 @@ import type { LibSQLDatabase } from "drizzle-orm/libsql";
 import { groupAccess, groupInvitations } from "@/db/schema";
 import { hashGroupInvitationToken } from "@/lib/group-invitation-token";
 import { ensureSelfMember } from "@/lib/server/self-member";
+import {
+  isMemberLinkUniqueConflict,
+  retryWhenDatabaseBusy,
+} from "@/lib/server/sqlite-errors";
 import { generateId } from "@/lib/utils";
 
-export const GROUP_INVITATION_CLAIM_MAX_ATTEMPTS = 10;
-const GROUP_INVITATION_CLAIM_MAX_RETRY_DELAY_MS = 20;
 
 export type InvitationInspection =
   | { kind: "active"; expiresAt: number }
@@ -158,21 +160,7 @@ export async function claimGroupInvitation(
       return { kind: "claimed", groupId: invitation.groupId };
     });
 
-  // SQLITE_BUSY rejects and rolls back the whole write transaction. Retrying
-  // re-enters the same guarded claim flow; partial claim/access writes never carry over.
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return await runClaimTransaction();
-    } catch (error) {
-      if (
-        !isDatabaseBusy(error) ||
-        attempt + 1 === GROUP_INVITATION_CLAIM_MAX_ATTEMPTS
-      ) {
-        throw error;
-      }
-      await waitForTransactionRetry(attempt);
-    }
-  }
+  return retryWhenDatabaseBusy(runClaimTransaction);
 }
 
 async function selectActiveInvitation(
@@ -199,73 +187,6 @@ async function selectActiveInvitation(
     )
     .limit(1);
   return invitation ?? null;
-}
-
-function isMemberLinkUniqueConflict(error: unknown): boolean {
-  if (
-    typeof error !== "object" ||
-    error === null ||
-    !("code" in error) ||
-    !("message" in error)
-  ) {
-    return false;
-  }
-
-  if (
-    (error.code !== "SQLITE_CONSTRAINT" &&
-      error.code !== "SQLITE_CONSTRAINT_UNIQUE") ||
-    typeof error.message !== "string"
-  ) {
-    return false;
-  }
-
-  const canonicalMessage =
-    "unique constraint failed: members.group_id, members.user_id";
-  const codePrefixes = ["SQLITE_CONSTRAINT:", "SQLITE_CONSTRAINT_UNIQUE:"];
-  let message = error.message.trim();
-  const codePrefix = codePrefixes.find((prefix) =>
-    message.toLowerCase().startsWith(prefix.toLowerCase()),
-  );
-  if (codePrefix) {
-    message = message.slice(codePrefix.length).trimStart();
-  }
-
-  const sqliteErrorPrefix = "SQLite error:";
-  if (message.toLowerCase().startsWith(sqliteErrorPrefix.toLowerCase())) {
-    message = message.slice(sqliteErrorPrefix.length).trimStart();
-  }
-
-  return message.trim().toLowerCase() === canonicalMessage;
-}
-
-const SQLITE_BUSY_CODES = new Set([
-  "SQLITE_BUSY",
-  "SQLITE_BUSY_RECOVERY",
-  "SQLITE_BUSY_SNAPSHOT",
-  "SQLITE_BUSY_TIMEOUT",
-]);
-const SQLITE_BUSY_RAW_CODES = new Set([5, 261, 517, 773]);
-
-function isDatabaseBusy(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-
-  const code = "code" in error ? error.code : undefined;
-  const rawCode = "rawCode" in error ? error.rawCode : undefined;
-  return (
-    (typeof code === "string" && SQLITE_BUSY_CODES.has(code)) ||
-    (typeof rawCode === "number" && SQLITE_BUSY_RAW_CODES.has(rawCode))
-  );
-}
-
-function waitForTransactionRetry(attempt: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(
-      resolve,
-      Math.min(2 ** attempt, GROUP_INVITATION_CLAIM_MAX_RETRY_DELAY_MS),
-    );
-  });
 }
 
 export function createGroupInvitationClaimStore<

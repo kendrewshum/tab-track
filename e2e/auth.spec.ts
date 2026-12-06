@@ -1,12 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { signIn, signUpAndLogin } from "./helpers";
+import {
+  appAccessSection,
+  createGroupLink,
+  joinWithGroupLink,
+  pickSelfMember,
+  signIn,
+  signUpAndLogin,
+  whichOneIsYouCard,
+  youBadgeRow,
+} from "./helpers";
 import { legacyFriendEmail } from "./legacy-access";
+import { seedEmailInvitation } from "./seed-invitation";
 
-function appAccessSection(page: Page) {
-  return page
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "App Access" }) });
+function groupIdFromPath(groupPath: string): string {
+  return groupPath.split("/").at(-1)!;
 }
 
 function accountAccessRow(page: Page, email: string) {
@@ -150,7 +158,7 @@ test.describe("Authentication and legacy group access", () => {
     await expect(page.getByRole("link", { name: /Austin 2026/i })).toHaveCount(0);
   });
 
-  test("a registered account can share a new group with another registered account", async ({
+  test("a registered account joins with the group link and says which name is theirs", async ({
     browser,
   }) => {
     const suffix = `${Date.now()}-${Math.round(Math.random() * 10_000)}`;
@@ -166,37 +174,24 @@ test.describe("Authentication and legacy group access", () => {
         displayName: `Share Owner ${suffix}`,
         email: `share-owner-${suffix}@example.com`,
       });
-
-      await createInvitationGroup(ownerPage, groupName);
+      const groupPath = await createInvitationGroup(ownerPage, groupName);
+      const link = await createGroupLink(ownerPage);
 
       const guest = await signUpAndLogin(guestPage, {
         displayName: `Share Guest ${suffix}`,
         email: `share-guest-${suffix}@example.com`,
       });
+      await joinWithGroupLink(guestPage, link);
+      await expect(guestPage).toHaveURL(groupPath);
 
-      await ownerPage.getByLabel("Email").fill(guest.email);
-      await ownerPage.getByLabel("Joins as").selectOption({
-        label: "Guest",
-      });
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      await expect(ownerPage.getByText(`Shared with ${guest.email}.`)).toBeVisible();
-      await expect(
-        ownerPage.getByRole("textbox", { name: "Invitation link" }),
-      ).toHaveCount(0);
-      await expect(pendingInvitationRow(ownerPage, guest.email)).toHaveCount(0);
-      const guestAccountRow = accountAccessRow(ownerPage, guest.email);
-      await expect(guestAccountRow.getByLabel("Appears as")).toHaveValue(
-        await guestAccountRow
-          .getByRole("option", { name: "Guest" })
-          .getAttribute("value"),
-      );
+      // "Share Guest" matches no name, and the owner added "Guest", so the
+      // app asks instead of adding a second entry for the same person.
+      const claimCard = whichOneIsYouCard(guestPage);
+      await expect(claimCard).toBeVisible();
+      await expect(claimCard.getByRole("radio", { name: "Owner", exact: true })).toHaveCount(0);
+      await pickSelfMember(guestPage, "Guest");
+      await expect(youBadgeRow(guestPage)).toContainText("Guest");
 
-      await guestPage.goto("/");
-      await expect(
-        guestPage.getByRole("link", { name: new RegExp(groupName) }),
-      ).toBeVisible();
-      await guestPage.getByRole("link", { name: new RegExp(groupName) }).click();
-      await expect(guestPage.getByRole("heading", { name: groupName })).toBeVisible();
       await expect(guestPage.getByRole("heading", { name: "App Access" })).toHaveCount(0);
       await expect(guestPage.getByRole("button", { name: "Delete group" })).toHaveCount(0);
       await guestPage.getByPlaceholder("Add a member…").fill("Late Joiner");
@@ -207,6 +202,14 @@ test.describe("Authentication and legacy group access", () => {
           .filter({ has: guestPage.getByRole("heading", { name: "Members" }) })
           .getByText("Late Joiner", { exact: true })
       ).toBeVisible();
+
+      await ownerPage.reload();
+      const guestAccountRow = accountAccessRow(ownerPage, guest.email);
+      await expect(guestAccountRow.getByLabel("Appears as")).toHaveValue(
+        await guestAccountRow
+          .getByRole("option", { name: "Guest" })
+          .getAttribute("value"),
+      );
     } finally {
       await guestContext.close();
       await ownerContext.close();
@@ -214,19 +217,14 @@ test.describe("Authentication and legacy group access", () => {
   });
 });
 
-test.describe("Pending group invitations", () => {
+test.describe("Email invitations sent before group links", () => {
   test.describe.configure({ timeout: 60_000 });
 
   test("an unregistered recipient creates the invited account and joins as the chosen member", async ({
     browser,
-    browserName,
   }) => {
     const suffix = `${Date.now()}-${Math.round(Math.random() * 10_000)}`;
-    const ownerContext = await browser.newContext(
-      browserName === "chromium"
-        ? { permissions: ["clipboard-read", "clipboard-write"] }
-        : {},
-    );
+    const ownerContext = await browser.newContext();
     const recipientContext = await browser.newContext();
 
     try {
@@ -240,41 +238,14 @@ test.describe("Pending group invitations", () => {
         email: `invitation-owner-${suffix}@example.com`,
       });
       const groupPath = await createInvitationGroup(ownerPage, groupName);
-
-      await ownerPage.getByLabel("Email").fill(recipientEmail);
-      await ownerPage.getByLabel("Joins as").selectOption({
-        label: "Guest",
+      const invitationPath = await seedEmailInvitation({
+        groupId: groupIdFromPath(groupPath),
+        email: recipientEmail,
+        memberName: "Guest",
       });
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
 
-      await expect(
-        ownerPage.getByText(`Invitation created for ${recipientEmail}.`),
-      ).toBeVisible();
-      const invitationPath = await ownerPage
-        .getByRole("textbox", { name: "Invitation link" })
-        .inputValue();
-      expect(invitationPath).toMatch(/^\/invite\/[^/?#]+$/);
-      if (browserName === "chromium") {
-        await ownerPage.getByRole("button", { name: "Copy invitation link" }).click();
-        await expect(
-          ownerPage.getByRole("status").filter({ hasText: "Copied" }),
-        ).toBeVisible();
-        const copiedInvitationUrl = await ownerPage.evaluate(() =>
-          navigator.clipboard.readText(),
-        );
-        expect(copiedInvitationUrl).toBe(
-          new URL(invitationPath, ownerPage.url()).toString(),
-        );
-      }
-      await expect(
-        ownerPage.getByRole("button", { name: "Copy invitation link" }),
-      ).toBeVisible();
-      expect(
-        await ownerPage.evaluate(
-          () => document.documentElement.scrollWidth <= window.innerWidth,
-        ),
-      ).toBe(true);
-
+      await ownerPage.reload();
+      await expect(ownerPage.getByRole("button", { name: "Share Group" })).toHaveCount(0);
       const pendingRow = pendingInvitationRow(ownerPage, recipientEmail);
       await expect(pendingRow.getByText(recipientEmail, { exact: true })).toBeVisible();
       await expect(pendingRow.getByText("Joins as: Guest")).toBeVisible();
@@ -295,9 +266,6 @@ test.describe("Pending group invitations", () => {
         recipientPage.getByText("Create an account to accept your group invitation."),
       ).toBeVisible();
       await expect(recipientPage.getByLabel("Invite Code")).toHaveCount(0);
-      await expect(
-        recipientPage.getByRole("button", { name: "Create Account" }),
-      ).toBeVisible();
       expect(
         await recipientPage.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -351,15 +319,11 @@ test.describe("Pending group invitations", () => {
         email: `self-join-owner-${suffix}@example.com`,
       });
       const groupPath = await createInvitationGroup(ownerPage, groupName);
-
-      await ownerPage.getByLabel("Email").fill(recipientEmail);
-      await expect(ownerPage.getByLabel("Joins as").locator("option:checked")).toHaveText(
-        "A new member using their name",
-      );
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      const invitationPath = await ownerPage
-        .getByRole("textbox", { name: "Invitation link" })
-        .inputValue();
+      const invitationPath = await seedEmailInvitation({
+        groupId: groupIdFromPath(groupPath),
+        email: recipientEmail,
+      });
+      await ownerPage.reload();
       await expect(
         pendingInvitationRow(ownerPage, recipientEmail).getByText(
           "Joins as: a new member using their name",
@@ -402,92 +366,47 @@ test.describe("Pending group invitations", () => {
     }
   });
 
-  test("consumed and rotated invitation paths cannot be replayed", async ({
-    browser,
-  }) => {
+  test("a claimed invitation cannot be replayed", async ({ browser }) => {
     const suffix = `${Date.now()}-${Math.round(Math.random() * 10_000)}`;
     const ownerContext = await browser.newContext();
     const recipientContext = await browser.newContext();
-    const consumedReplayContext = await browser.newContext();
-    const rotatedOldContext = await browser.newContext();
-    const rotatedNewContext = await browser.newContext();
+    const replayContext = await browser.newContext();
 
     try {
       const ownerPage = await ownerContext.newPage();
       const recipientPage = await recipientContext.newPage();
-      const consumedReplayPage = await consumedReplayContext.newPage();
-      const rotatedOldPage = await rotatedOldContext.newPage();
-      const rotatedNewPage = await rotatedNewContext.newPage();
+      const replayPage = await replayContext.newPage();
       const groupName = `Replay Cabin ${suffix}`;
-      const consumedEmail = `consumed-${suffix}@example.com`;
-      const rotatedEmail = `rotated-${suffix}@example.com`;
+      const recipientEmail = `consumed-${suffix}@example.com`;
 
       await signUpAndLogin(ownerPage, {
         displayName: `Replay Owner ${suffix}`,
         email: `replay-owner-${suffix}@example.com`,
       });
-      await createInvitationGroup(ownerPage, groupName);
-
-      await ownerPage.getByLabel("Email").fill(consumedEmail);
-      await ownerPage.getByLabel("Joins as").selectOption({
-        label: "Guest",
+      const groupPath = await createInvitationGroup(ownerPage, groupName);
+      const invitationPath = await seedEmailInvitation({
+        groupId: groupIdFromPath(groupPath),
+        email: recipientEmail,
+        memberName: "Guest",
       });
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      const consumedPath = await ownerPage
-        .getByRole("textbox", { name: "Invitation link" })
-        .inputValue();
 
-      await recipientPage.goto(consumedPath);
+      await recipientPage.goto(invitationPath);
       await recipientPage.getByRole("link", { name: "Create an account" }).click();
       await recipientPage.getByLabel("Name").fill(`Consumed Guest ${suffix}`);
-      await recipientPage.getByLabel("Email").fill(consumedEmail);
+      await recipientPage.getByLabel("Email").fill(recipientEmail);
       await recipientPage.getByLabel("Password").fill("password123");
       await recipientPage.getByRole("button", { name: "Create Account" }).click();
       await expect(recipientPage.getByRole("heading", { name: groupName })).toBeVisible();
 
-      await consumedReplayPage.goto(consumedPath);
+      await replayPage.goto(invitationPath);
       await expect(
-        consumedReplayPage.getByRole("heading", { name: "Invitation unavailable" }),
+        replayPage.getByRole("heading", { name: "Invitation unavailable" }),
       ).toBeVisible();
-      await expect(consumedReplayPage.locator("body")).not.toContainText(consumedEmail);
-      await expect(consumedReplayPage.locator("body")).not.toContainText(groupName);
-      await expect(consumedReplayPage.locator("body")).not.toContainText(consumedPath);
-
-      await ownerPage.getByLabel("Email").fill(rotatedEmail);
-      await ownerPage.getByLabel("Joins as").selectOption({
-        label: "A new member using their name",
-      });
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      const oldPath = await ownerPage
-        .getByRole("textbox", { name: "Invitation link" })
-        .inputValue();
-
-      await ownerPage.getByLabel("Email").fill(rotatedEmail.toUpperCase());
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      const newPath = await ownerPage
-        .getByRole("textbox", { name: "Invitation link" })
-        .inputValue();
-      expect(newPath).not.toBe(oldPath);
-      await expect(pendingInvitationRow(ownerPage, rotatedEmail)).toHaveCount(1);
-
-      await rotatedOldPage.goto(oldPath);
-      await expect(
-        rotatedOldPage.getByRole("heading", { name: "Invitation unavailable" }),
-      ).toBeVisible();
-      await expect(rotatedOldPage.locator("body")).not.toContainText(rotatedEmail);
-      await expect(rotatedOldPage.locator("body")).not.toContainText(groupName);
-      await expect(rotatedOldPage.locator("body")).not.toContainText(oldPath);
-
-      await rotatedNewPage.goto(newPath);
-      await expect(rotatedNewPage).toHaveURL(/\/login\?invitation=1$/);
-      await expect(
-        rotatedNewPage.getByText("Sign in to accept your group invitation."),
-      ).toBeVisible();
-      await expect(rotatedNewPage.locator("body")).not.toContainText(newPath);
+      await expect(replayPage.locator("body")).not.toContainText(recipientEmail);
+      await expect(replayPage.locator("body")).not.toContainText(groupName);
+      await expect(replayPage.locator("body")).not.toContainText(invitationPath);
     } finally {
-      await rotatedNewContext.close();
-      await rotatedOldContext.close();
-      await consumedReplayContext.close();
+      await replayContext.close();
       await recipientContext.close();
       await ownerContext.close();
     }
@@ -511,12 +430,10 @@ test.describe("Pending group invitations", () => {
         email: `mismatch-owner-${suffix}@example.com`,
       });
       const groupPath = await createInvitationGroup(ownerPage, groupName);
-
-      await ownerPage.getByLabel("Email").fill(targetEmail);
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      const invitationPath = await ownerPage
-        .getByRole("textbox", { name: "Invitation link" })
-        .inputValue();
+      const invitationPath = await seedEmailInvitation({
+        groupId: groupIdFromPath(groupPath),
+        email: targetEmail,
+      });
 
       await signUpAndLogin(mismatchedPage, {
         displayName: `Wrong Account ${suffix}`,
@@ -567,9 +484,6 @@ test.describe("Pending group invitations", () => {
       await expect(
         mismatchedPage.getByRole("heading", { name: "App Access" }),
       ).toHaveCount(0);
-      await expect(
-        mismatchedPage.getByRole("button", { name: "Delete group" }),
-      ).toHaveCount(0);
       await expect(mismatchedPage.locator("body")).not.toContainText(invitationPath);
 
       await ownerPage.reload();
@@ -582,14 +496,13 @@ test.describe("Pending group invitations", () => {
       await expect(
         targetAccountRow.getByLabel("Appears as").locator("option:checked"),
       ).toHaveText(`Invited Account ${suffix}`);
-      await expect(appAccessSection(ownerPage)).not.toContainText(invitationPath);
     } finally {
       await mismatchedContext.close();
       await ownerContext.close();
     }
   });
 
-  test("an app invite code bypasses a stale group invitation cookie", async ({
+  test("an app invite code bypasses a group invitation cookie", async ({
     browser,
   }) => {
     const suffix = `${Date.now()}-${Math.round(Math.random() * 10_000)}`;
@@ -606,24 +519,15 @@ test.describe("Pending group invitations", () => {
         displayName: `Fallback Owner ${suffix}`,
         email: `fallback-owner-${suffix}@example.com`,
       });
-      await createInvitationGroup(ownerPage, groupName);
+      const groupPath = await createInvitationGroup(ownerPage, groupName);
+      const invitationPath = await seedEmailInvitation({
+        groupId: groupIdFromPath(groupPath),
+        email: recipientEmail,
+      });
 
-      await ownerPage.getByLabel("Email").fill(recipientEmail);
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      const oldPath = await ownerPage
-        .getByRole("textbox", { name: "Invitation link" })
-        .inputValue();
-
-      await recipientPage.goto(oldPath);
+      await recipientPage.goto(invitationPath);
       await recipientPage.getByRole("link", { name: "Create an account" }).click();
       await expect(recipientPage).toHaveURL("/signup");
-
-      await ownerPage.getByLabel("Email").fill(recipientEmail.toUpperCase());
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      const newPath = await ownerPage
-        .getByRole("textbox", { name: "Invitation link" })
-        .inputValue();
-      expect(newPath).not.toBe(oldPath);
 
       await recipientPage
         .getByRole("button", { name: "Use app invite code instead" })
@@ -637,64 +541,9 @@ test.describe("Pending group invitations", () => {
 
       await expect(recipientPage).toHaveURL("/");
       await expect(recipientPage.getByText("No groups yet")).toBeVisible();
-      await expect(recipientPage.locator("body")).not.toContainText(oldPath);
-      await expect(recipientPage.locator("body")).not.toContainText(newPath);
+      await expect(recipientPage.locator("body")).not.toContainText(invitationPath);
     } finally {
       await recipientContext.close();
-      await ownerContext.close();
-    }
-  });
-
-  test("clipboard failure exposes an accessible absolute manual-copy field", async ({
-    browser,
-  }) => {
-    const suffix = `${Date.now()}-${Math.round(Math.random() * 10_000)}`;
-    const ownerContext = await browser.newContext();
-    await ownerContext.addInitScript(() => {
-      Object.defineProperty(navigator, "clipboard", {
-        configurable: true,
-        value: undefined,
-      });
-    });
-
-    try {
-      const ownerPage = await ownerContext.newPage();
-      const recipientEmail = `manual-copy-${suffix}@example.com`;
-
-      await signUpAndLogin(ownerPage, {
-        displayName: `Manual Copy Owner ${suffix}`,
-        email: `manual-copy-owner-${suffix}@example.com`,
-      });
-      await createInvitationGroup(
-        ownerPage,
-        `Manual Copy Cabin ${suffix}`,
-      );
-
-      await ownerPage.getByLabel("Email").fill(recipientEmail);
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      const invitationPath = await ownerPage
-        .getByRole("textbox", { name: "Invitation link" })
-        .inputValue();
-
-      await ownerPage.getByRole("button", { name: "Copy invitation link" }).click();
-      await expect(
-        ownerPage.getByRole("alert").filter({
-          hasText: "Copy the full invitation link manually.",
-        }),
-      ).toBeVisible();
-      const manualCopyField = ownerPage.getByRole("textbox", {
-        name: "Full invitation link",
-      });
-      await expect(manualCopyField).toBeVisible();
-      await expect(manualCopyField).toHaveValue(
-        new URL(invitationPath, ownerPage.url()).toString(),
-      );
-      expect(
-        await ownerPage.evaluate(
-          () => document.documentElement.scrollWidth <= window.innerWidth,
-        ),
-      ).toBe(true);
-    } finally {
       await ownerContext.close();
     }
   });

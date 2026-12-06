@@ -11,6 +11,7 @@ import { groupAccess, groupInvitations, groups, members, users } from "@/db/sche
 import {
   claimSelfMember,
   ensureSelfMember,
+  ensureSelfMemberOrAsk,
   listReservedMemberIds,
 } from "@/lib/server/self-member";
 
@@ -180,6 +181,49 @@ describe("ensureSelfMember", () => {
         now, generateId: idSequence(),
       }),
     ).resolves.toEqual({ id: "a-open", name: "Alex" });
+  });
+});
+
+describe("ensureSelfMemberOrAsk", () => {
+  const input = (groupId: string) => ({
+    groupId,
+    userId: "sam",
+    now,
+    generateId: idSequence(),
+  });
+
+  it("leaves the account unlinked when unclaimed names exist but none match", async () => {
+    const db = await createTestDatabase();
+
+    await expect(ensureSelfMemberOrAsk(db, input("group-a"))).resolves.toBeNull();
+    await expect(membersOf(db, "sam")).resolves.toEqual([]);
+  });
+
+  it("still links a unique name match without asking", async () => {
+    const db = await createTestDatabase();
+
+    await expect(ensureSelfMemberOrAsk(db, input("group-b"))).resolves.toEqual({
+      id: "b-sam",
+      name: "sam lee",
+    });
+  });
+
+  it("asks rather than guessing between two matching names", async () => {
+    const db = await createTestDatabase();
+    await db.insert(members).values({ id: "b-sam-2", groupId: "group-b", name: "Sam Lee" });
+
+    await expect(ensureSelfMemberOrAsk(db, input("group-b"))).resolves.toBeNull();
+    await expect(membersOf(db, "sam")).resolves.toEqual([]);
+  });
+
+  it("adds the account under its own name when there is nobody to choose", async () => {
+    const db = await createTestDatabase();
+    await reserveMember(db, "a-open");
+
+    await expect(ensureSelfMemberOrAsk(db, input("group-a"))).resolves.toEqual({
+      id: "generated-1",
+      name: "Sam Lee",
+    });
   });
 });
 

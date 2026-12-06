@@ -9,6 +9,9 @@ describe("getAccessManagementStatus", () => {
   test.each([
     ["access-removed", "Access removed."],
     ["invitation-cancelled", "Invitation cancelled."],
+    ["link-created", "Group link created."],
+    ["link-reset", "Group link reset. The old link no longer works."],
+    ["link-off", "Group link turned off."],
   ])("maps the exact %s marker", (marker, expected) => {
     expect(getAccessManagementStatus(marker)).toBe(expected);
   });

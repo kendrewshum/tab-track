@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
   getTrustedRequestSource: vi.fn(),
   inspectGroupInvitation: vi.fn(),
+  isGroupShareLinkActive: vi.fn(),
+  joinGroupWithShareLink: vi.fn(),
   limiterReserve: vi.fn(),
   limiterSucceed: vi.fn(),
   requestCookies: vi.fn(),
@@ -59,16 +61,27 @@ vi.mock("@/lib/server/group-invitation-claims", () => ({
   inspectGroupInvitation: mocks.inspectGroupInvitation,
 }));
 
+vi.mock("@/lib/server/group-share-links", () => ({
+  isGroupShareLinkActive: mocks.isGroupShareLinkActive,
+  joinGroupWithShareLink: mocks.joinGroupWithShareLink,
+}));
+
+vi.mock("@/lib/utils", () => ({
+  generateId: () => "generated-id",
+}));
+
 vi.mock("@/lib/server/session", () => ({
   getCurrentUser: mocks.getCurrentUser,
 }));
 
 import { GET as claimInvitation } from "@/app/invite/claim/route";
 import { GET as landInvitation } from "@/app/invite/[token]/route";
+import { GET as landShareLink } from "@/app/join/[token]/route";
 import InviteResultPage from "@/app/invite/result/page";
 
 const requestUrl = "https://tabtrack.example/invite/raw-token";
 const rawToken = "raw-token";
+const shareLinkToken = "link-id.signature";
 const reservation = {
   buckets: [
     {
@@ -478,6 +491,54 @@ describe("GET /invite/claim", () => {
     expect(mocks.limiterSucceed).not.toHaveBeenCalled();
   });
 
+  it("joins through a group share link instead of claiming an email invitation", async () => {
+    mocks.requestCookies.mockResolvedValue(invitationCookie(shareLinkToken));
+    mocks.joinGroupWithShareLink.mockResolvedValue({
+      kind: "joined",
+      groupId: "group-1",
+    });
+
+    const response = await claimInvitation(
+      new Request("https://tabtrack.example/invite/claim"),
+    );
+
+    expect(mocks.limiterReserve).toHaveBeenCalledWith({
+      action: "claim",
+      identity: "friend@example.com",
+      source: "203.0.113.10",
+    });
+    expect(mocks.joinGroupWithShareLink).toHaveBeenCalledWith(
+      { kind: "mock-db" },
+      {
+        rawToken: shareLinkToken,
+        secret: "server-secret",
+        userId: "user-1",
+        now: expect.any(Number),
+        generateId: expect.any(Function),
+      },
+    );
+    expect(mocks.claimGroupInvitation).not.toHaveBeenCalled();
+    expect(mocks.limiterSucceed).toHaveBeenCalledWith(reservation);
+    expectPrivateRedirect(response, "https://tabtrack.example/groups/group-1");
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+  });
+
+  it("deletes the cookie when a group share link is no longer available", async () => {
+    mocks.requestCookies.mockResolvedValue(invitationCookie(shareLinkToken));
+    mocks.joinGroupWithShareLink.mockResolvedValue({ kind: "unavailable" });
+
+    const response = await claimInvitation(
+      new Request("https://tabtrack.example/invite/claim"),
+    );
+
+    expectPrivateRedirect(
+      response,
+      "https://tabtrack.example/invite/result?status=unavailable",
+    );
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(mocks.limiterSucceed).not.toHaveBeenCalled();
+  });
+
   it("deletes the cookie after an unavailable claim", async () => {
     mocks.claimGroupInvitation.mockResolvedValue({
       kind: "unavailable",
@@ -555,6 +616,73 @@ describe("GET /invite/claim", () => {
       expect(mocks.limiterSucceed).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("GET /join/[token]", () => {
+  beforeEach(() => {
+    vi.stubEnv("AUTH_SECRET", "server-secret");
+    vi.stubEnv("NODE_ENV", "test");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  function land(token = shareLinkToken) {
+    return landShareLink(
+      new Request(`https://tabtrack.example/join/${token}`),
+      { params: Promise.resolve({ token }) },
+    );
+  }
+
+  it("hands an active link to the claim flow in a short-lived cookie", async () => {
+    mocks.isGroupShareLinkActive.mockResolvedValue(true);
+
+    const response = await land();
+
+    expect(mocks.isGroupShareLinkActive).toHaveBeenCalledWith(
+      { kind: "mock-db" },
+      { rawToken: shareLinkToken, secret: "server-secret" },
+    );
+    expectPrivateRedirect(response, "https://tabtrack.example/invite/claim");
+    const cookie = response.headers.get("set-cookie");
+    expect(cookie).toContain(`tab-track-group-invitation=${shareLinkToken}`);
+    expect(cookie).toContain("Max-Age=1800");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=lax");
+  });
+
+  it("shows the generic unavailable page for a reset or turned-off link", async () => {
+    mocks.isGroupShareLinkActive.mockResolvedValue(false);
+
+    const response = await land();
+
+    expectPrivateRedirect(
+      response,
+      "https://tabtrack.example/invite/result?status=unavailable",
+    );
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("shows the same page when configuration is missing or the lookup fails", async () => {
+    vi.stubEnv("AUTH_SECRET", "");
+    const unconfigured = await land();
+    expectPrivateRedirect(
+      unconfigured,
+      "https://tabtrack.example/invite/result?status=unavailable",
+    );
+    expect(mocks.isGroupShareLinkActive).not.toHaveBeenCalled();
+
+    vi.stubEnv("AUTH_SECRET", "server-secret");
+    mocks.isGroupShareLinkActive.mockRejectedValue(new Error("database down"));
+    const failed = await land();
+    expectPrivateRedirect(
+      failed,
+      "https://tabtrack.example/invite/result?status=unavailable",
+    );
+    expect(serializedResponse(failed)).not.toContain("database down");
+  });
 });
 
 describe("invitation result page", () => {

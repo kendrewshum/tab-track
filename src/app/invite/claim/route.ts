@@ -1,5 +1,4 @@
 import { cookies } from "next/headers";
-import { NextResponse } from "next/server";
 
 import { db } from "@/db";
 import { createAuthAttemptStore } from "@/lib/server/auth-attempt-store";
@@ -8,12 +7,11 @@ import { getTrustedRequestSource } from "@/lib/server/auth-request-source";
 import {
   GROUP_INVITATION_COOKIE_NAME,
   getGroupInvitationCookieOptions,
+  privateRedirect as basePrivateRedirect,
 } from "@/lib/server/group-invitation-cookie";
-import {
-  claimGroupInvitation,
-  createGroupInvitationClaimStore,
-} from "@/lib/server/group-invitation-claims";
+import { completePendingJoin } from "@/lib/server/pending-group-join";
 import { getCurrentUser } from "@/lib/server/session";
+import { generateId } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -30,9 +28,7 @@ function privateRedirect(
   path: string,
   options: RedirectOptions = {},
 ) {
-  const response = NextResponse.redirect(new URL(path, request.url));
-  response.headers.set("Cache-Control", "no-store");
-  response.headers.set("Referrer-Policy", "no-referrer");
+  const response = basePrivateRedirect(request, path);
 
   if (options.deleteInvitationCookie) {
     response.cookies.set(
@@ -84,17 +80,15 @@ export async function GET(request: Request) {
       });
     }
 
-    const result = await claimGroupInvitation(
-      createGroupInvitationClaimStore(db),
-      {
-        rawToken,
-        secret,
-        user,
-        now: Date.now(),
-      },
-    );
+    const result = await completePendingJoin(db, {
+      rawToken,
+      secret,
+      user,
+      now: Date.now(),
+      generateId,
+    });
 
-    if (result.kind === "claimed") {
+    if (result.kind === "joined") {
       try {
         await limiter.succeed(attempt.reservation);
       } catch {

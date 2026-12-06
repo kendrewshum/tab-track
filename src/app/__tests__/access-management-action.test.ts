@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   cancelGroupInvitationAction: vi.fn(),
+  resetGroupShareLinkAction: vi.fn(),
   revokeGroupAccessAction: vi.fn(),
+  turnOffGroupShareLinkAction: vi.fn(),
   useActionState: vi.fn(),
   useEffect: vi.fn(),
   useId: vi.fn(),
@@ -24,7 +26,9 @@ vi.mock("react", async (importOriginal) => {
 
 vi.mock("@/app/auth-actions", () => ({
   cancelGroupInvitationAction: mocks.cancelGroupInvitationAction,
+  resetGroupShareLinkAction: mocks.resetGroupShareLinkAction,
   revokeGroupAccessAction: mocks.revokeGroupAccessAction,
+  turnOffGroupShareLinkAction: mocks.turnOffGroupShareLinkAction,
 }));
 
 import { AccessManagementAction } from "@/app/groups/[id]/access-management-action";
@@ -83,8 +87,10 @@ function renderAction({
   submittedState,
   restoreTriggerFocus = false,
   wasConfirming = false,
+  shareLinkOn = false,
 }: {
-  kind: "revoke" | "cancel";
+  kind: "revoke" | "cancel" | "reset-link" | "turn-off-link";
+  shareLinkOn?: boolean;
   state?: ActionState;
   pending?: boolean;
   confirming?: boolean;
@@ -119,12 +125,13 @@ function renderAction({
   mocks.useId.mockReturnValue("access-management-guidance");
 
   const targetId = kind === "revoke" ? "access-1" : "invitation-1";
-  const tree = AccessManagementAction({
-    kind,
-    groupId: "group-1",
-    targetId,
-    email: "friend@example.com",
-  });
+  const tree = AccessManagementAction(
+    kind === "revoke"
+      ? { kind, groupId: "group-1", targetId, email: "friend@example.com", shareLinkOn }
+      : kind === "cancel"
+        ? { kind, groupId: "group-1", targetId, email: "friend@example.com" }
+        : { kind, groupId: "group-1" },
+  );
 
   return {
     action,
@@ -352,5 +359,76 @@ describe("AccessManagementAction", () => {
     )?.();
     expect(closed.triggerFocus).toHaveBeenCalledOnce();
     expect(closed.confirmFocus).not.toHaveBeenCalled();
+  });
+
+  test("warns that a removed person can rejoin while the group link is on", () => {
+    const { elements } = renderAction({
+      kind: "revoke",
+      confirming: true,
+      shareLinkOn: true,
+    });
+
+    expect(
+      elements.some(
+        (element) =>
+          element.props.id === "access-management-guidance" &&
+          textContent(element.props.children) ===
+            "Remove app access for friend@example.com? Their name and history stay in the group. They can rejoin with the group link until you reset it.",
+      ),
+    ).toBe(true);
+  });
+
+  test.each([
+    {
+      kind: "reset-link" as const,
+      trigger: "Reset link",
+      confirm: "Confirm reset",
+      guidance:
+        "Reset the group link? The current link stops working. People already in the group keep their access.",
+      action: () => mocks.resetGroupShareLinkAction,
+      other: () => mocks.turnOffGroupShareLinkAction,
+    },
+    {
+      kind: "turn-off-link" as const,
+      trigger: "Turn off",
+      confirm: "Confirm turn off",
+      guidance:
+        "Turn off the group link? Nobody new can join with it. People already in the group keep their access.",
+      action: () => mocks.turnOffGroupShareLinkAction,
+      other: () => mocks.resetGroupShareLinkAction,
+    },
+  ])("confirms $kind and binds it to the group", async ({ kind, trigger, confirm, guidance, action, other }) => {
+    const collapsed = renderAction({ kind });
+    expect(
+      collapsed.elements.some(
+        (element) =>
+          element.props.type === "button" &&
+          textContent(element.props.children) === trigger,
+      ),
+    ).toBe(true);
+
+    vi.clearAllMocks();
+    const { elements } = renderAction({ kind, confirming: true });
+    expect(
+      elements.some(
+        (element) =>
+          element.props.id === "access-management-guidance" &&
+          textContent(element.props.children) === guidance,
+      ),
+    ).toBe(true);
+    expect(
+      elements.some(
+        (element) =>
+          element.props.type === "submit" &&
+          textContent(element.props.children) === confirm,
+      ),
+    ).toBe(true);
+    expect(elements.some((element) => element.props.type === "hidden")).toBe(false);
+
+    const boundAction = mocks.useActionState.mock.calls[0][0];
+    await boundAction({}, new FormData());
+    expect(action()).toHaveBeenCalledWith("group-1", {}, expect.any(FormData));
+    expect(other()).not.toHaveBeenCalled();
+    expect(mocks.revokeGroupAccessAction).not.toHaveBeenCalled();
   });
 });

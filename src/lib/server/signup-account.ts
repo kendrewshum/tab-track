@@ -36,6 +36,11 @@ type SignupAccountDependencies = {
     passwordHash: string;
   }): Promise<unknown>;
   authorizeAlternativeInvite?(normalizedEmail: string): Promise<boolean>;
+  /**
+   * Shown in place of the invite code error when the alternative invite is
+   * not accepted and no invite code was entered.
+   */
+  alternativeInviteUnavailableMessage?: string;
 };
 
 type SignupAccountResult =
@@ -85,6 +90,13 @@ export async function createSignupAccountAttempt(
     } catch {
       alternativeInviteAuthorized = false;
     }
+  }
+  if (
+    !alternativeInviteAuthorized &&
+    dependencies.alternativeInviteUnavailableMessage &&
+    !input.inviteCode.trim()
+  ) {
+    return { success: false, message: dependencies.alternativeInviteUnavailableMessage };
   }
 
   const validation = validateSignupInput(

@@ -4,14 +4,23 @@ import {
   type APIResponse,
   type Browser,
   type BrowserContext,
-  type BrowserContextOptions,
   type Locator,
   type Page,
   type Route,
   type TestInfo,
 } from "@playwright/test";
 import { extractCreatedGroupId } from "../src/lib/group-url";
-import { createTestGroup, fillExpenseBase, signUpAndLogin } from "./helpers";
+import {
+  NOT_LISTED,
+  appAccessSection,
+  createGroupLink,
+  createTestGroup,
+  fillExpenseBase,
+  joinWithGroupLink,
+  newProjectBrowserContext,
+  signUpAndLogin,
+} from "./helpers";
+import { seedEmailInvitation } from "./seed-invitation";
 
 // Tests the full lifecycle of groups: creation, listing, member management,
 // navigation, and deletion. Each test creates its own group so tests are
@@ -22,12 +31,6 @@ type CapturedPost = {
   headers: Record<string, string>;
   body: Buffer;
 };
-
-function appAccessSection(page: Page) {
-  return page
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "App Access" }) });
-}
 
 function accountAccessRow(page: Page, email: string) {
   return appAccessSection(page)
@@ -100,36 +103,6 @@ async function expectProjectDeviceProfile(page: Page, testInfo: TestInfo) {
       hasTouch: true,
     });
   }
-}
-
-function projectBrowserContextOptions(
-  testInfo: TestInfo,
-): BrowserContextOptions {
-  const {
-    baseURL,
-    deviceScaleFactor,
-    hasTouch,
-    isMobile,
-    locale,
-    timezoneId,
-    userAgent,
-    viewport,
-  } = testInfo.project.use;
-
-  return {
-    ...(baseURL !== undefined ? { baseURL } : {}),
-    ...(deviceScaleFactor !== undefined ? { deviceScaleFactor } : {}),
-    ...(hasTouch !== undefined ? { hasTouch } : {}),
-    ...(isMobile !== undefined ? { isMobile } : {}),
-    ...(locale !== undefined ? { locale } : {}),
-    ...(timezoneId !== undefined ? { timezoneId } : {}),
-    ...(userAgent !== undefined ? { userAgent } : {}),
-    ...(viewport !== undefined ? { viewport } : {}),
-  };
-}
-
-function newProjectBrowserContext(browser: Browser, testInfo: TestInfo) {
-  return browser.newContext(projectBrowserContextOptions(testInfo));
 }
 
 async function createNamedGroup(
@@ -588,21 +561,16 @@ test.describe("Group management", () => {
 
     await expect(page).toHaveURL(/\/groups\/[^/]+$/);
     await expect(page.getByText(owner.email)).toBeVisible();
+    const link = await createGroupLink(page);
 
     const invitedContext = await newProjectBrowserContext(browser, testInfo);
     const invitedPage = await invitedContext.newPage();
     const invited = await signUpAndLogin(invitedPage);
+    await joinWithGroupLink(invitedPage, link);
     await invitedContext.close();
 
-    await page.getByPlaceholder("friend@example.com").fill(invited.email);
-    await page.getByRole("button", { name: "Share Group" }).click();
-
-    const appAccessSection = page
-      .locator("section")
-      .filter({ has: page.getByRole("heading", { name: "App Access" }) });
-
-    await expect(page.getByText(`Shared with ${invited.email}.`)).toBeVisible();
-    await expect(appAccessSection.getByText(invited.email, { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(appAccessSection(page).getByText(invited.email, { exact: true })).toBeVisible();
   });
 
   test("owner manages account links while shared members cannot see or change them", async ({
@@ -634,9 +602,9 @@ test.describe("Group management", () => {
       await ownerPage.waitForURL((url) => extractCreatedGroupId(url.toString()) !== null);
       const groupPath = new URL(ownerPage.url()).pathname;
 
-      await ownerPage.getByPlaceholder("friend@example.com").fill(member.email);
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      await expect(ownerPage.getByText(`Shared with ${member.email}.`)).toBeVisible();
+      const link = await createGroupLink(ownerPage);
+      await joinWithGroupLink(memberPage, link, NOT_LISTED);
+      await ownerPage.reload();
 
       const membersSection = ownerPage
         .locator("section")
@@ -644,8 +612,8 @@ test.describe("Group management", () => {
       const ownerRow = accountAccessRow(ownerPage, owner.email);
       const memberRow = accountAccessRow(ownerPage, member.email);
 
-      // Nobody has to link anything: the creator is Alice, and the shared
-      // account joined under its own name.
+      // Nobody has to link anything: the creator is Alice, and the member
+      // added itself under its own name from "Which one is you?".
       await expect(ownerRow.getByText("Owner", { exact: true })).toBeVisible();
       await expect(
         ownerRow.getByLabel("Appears as").locator("option:checked"),
@@ -789,11 +757,14 @@ test.describe("Group management", () => {
       await page.reload();
     };
 
-    // Promise Bob to someone who hasn't joined yet.
-    await page.getByLabel("Email").fill(`reserved-${Date.now()}@example.com`);
-    await page.getByLabel("Joins as").selectOption({ label: "Bob" });
-    await page.getByRole("button", { name: "Share Group" }).click();
-    await expect(page.getByRole("textbox", { name: "Invitation link" })).toBeVisible();
+    // An email invitation sent earlier promised Bob to someone who hasn't
+    // joined yet.
+    await seedEmailInvitation({
+      groupId: groupPath.split("/").at(-1)!,
+      email: `reserved-${Date.now()}@example.com`,
+      memberName: "Bob",
+    });
+    await page.reload();
 
     // Simulate an account that predates automatic linking.
     await expect(claimCard).toHaveCount(0);
@@ -862,20 +833,9 @@ test.describe("Group management", () => {
       await ownerPage.getByRole("button", { name: "Add Expense" }).click();
       await expect(ownerPage).toHaveURL(groupPath);
 
-      await ownerPage.getByLabel("Email").fill(peer.email);
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      await expect(
-        ownerPage.getByText(`Shared with ${peer.email}.`),
-      ).toBeVisible();
-
-      await ownerPage.getByLabel("Email").fill(target.email);
-      await ownerPage
-        .getByLabel("Joins as")
-        .selectOption({ label: "Bob" });
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      await expect(
-        ownerPage.getByText(`Shared with ${target.email}.`),
-      ).toBeVisible();
+      const link = await createGroupLink(ownerPage);
+      await joinWithGroupLink(peerPage, link, NOT_LISTED);
+      await joinWithGroupLink(targetPage, link, "Bob");
 
       await targetPage.goto(groupPath);
       await expect(
@@ -940,7 +900,7 @@ test.describe("Group management", () => {
       });
       await expectFocusedConfirmation(
         targetConfirm,
-        `Remove app access for ${target.email}? Their name and history stay in the group.`,
+        `Remove app access for ${target.email}? Their name and history stay in the group. They can rejoin with the group link until you reset it.`,
       );
       await expect(
         peerRow.getByRole("button", { name: "Remove access" }),
@@ -989,7 +949,7 @@ test.describe("Group management", () => {
       });
       await expectFocusedConfirmation(
         targetConfirm,
-        `Remove app access for ${target.email}? Their name and history stay in the group.`,
+        `Remove app access for ${target.email}? Their name and history stay in the group. They can rejoin with the group link until you reset it.`,
       );
       await expect(targetRow.getByRole("alert")).toHaveCount(0);
 
@@ -1103,7 +1063,7 @@ test.describe("Group management", () => {
       ).getByRole("button", { name: "Confirm remove" });
       await expectFocusedConfirmation(
         peerConfirm,
-        `Remove app access for ${peer.email}? Their name and history stay in the group.`,
+        `Remove app access for ${peer.email}? Their name and history stay in the group. They can rejoin with the group link until you reset it.`,
       );
       await peerConfirm.click();
 
@@ -1139,17 +1099,12 @@ test.describe("Group management", () => {
       await expect(accountAccessRow(ownerPage, peer.email)).toHaveCount(0);
       await expect(ownerRow).toBeVisible();
       await expectLedgerEvidence(ownerPage, expenseDescription);
-      await expect(
-        ownerPage
-          .getByLabel("Joins as")
-          .getByRole("option", { name: "Bob" }),
-      ).toHaveCount(0);
 
-      await ownerPage.getByLabel("Email").fill(target.email);
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      await expect(
-        ownerPage.getByText(`Shared with ${target.email}.`),
-      ).toBeVisible();
+      // The group link is still on, so the removed account can rejoin, and
+      // it comes back as Bob because that link was never removed.
+      await targetPage.goto(link);
+      await expect(targetPage).toHaveURL(groupPath);
+      await ownerPage.reload();
       await expect(
         appAccessSection(ownerPage).getByText("Access removed.", {
           exact: true,
@@ -1208,37 +1163,20 @@ test.describe("Group management", () => {
         email: `cancellation-owner-${suffix}@example.com`,
       });
       await expectProjectDeviceProfile(ownerPage, testInfo);
-      const { groupPath } = await createNamedGroup(ownerPage, groupName, [
+      const { groupId, groupPath } = await createNamedGroup(ownerPage, groupName, [
         "Owner",
         "Guest",
       ]);
 
-      await ownerPage.getByLabel("Email").fill(cancelledEmail);
-      await ownerPage
-        .getByLabel("Joins as")
-        .selectOption({ label: "Guest" });
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      await expect(
-        ownerPage.getByText(`Invitation created for ${cancelledEmail}.`),
-      ).toBeVisible();
-      const cancelledPath = await ownerPage
-        .getByRole("textbox", { name: "Invitation link" })
-        .inputValue();
-      expect(cancelledPath).toMatch(/^\/invite\/[^/?#]+$/);
-
-      await ownerPage.getByLabel("Email").fill(unrelatedEmail);
-      await ownerPage
-        .getByLabel("Joins as")
-        .selectOption({ label: "A new member using their name" });
-      await ownerPage.getByRole("button", { name: "Share Group" }).click();
-      await expect(
-        ownerPage.getByText(`Invitation created for ${unrelatedEmail}.`),
-      ).toBeVisible();
-      const unrelatedPath = await ownerPage
-        .getByRole("textbox", { name: "Invitation link" })
-        .inputValue();
-      expect(unrelatedPath).toMatch(/^\/invite\/[^/?#]+$/);
-      expect(unrelatedPath).not.toBe(cancelledPath);
+      const cancelledPath = await seedEmailInvitation({
+        groupId,
+        email: cancelledEmail,
+        memberName: "Guest",
+      });
+      const unrelatedPath = await seedEmailInvitation({
+        groupId,
+        email: unrelatedEmail,
+      });
 
       await ownerPage.goto(groupPath);
       const appAccess = appAccessSection(ownerPage);

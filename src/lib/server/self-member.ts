@@ -68,38 +68,37 @@ async function linkUnclaimedMember(
   return linked ?? null;
 }
 
-async function createSelfMember(
+async function insertSelfMember(
   executor: SelfMemberExecutor,
   input: { groupId: string; userId: string; generateId: () => string },
+  displayName: string | null,
 ): Promise<MemberRef> {
   const member = {
     id: input.generateId(),
     groupId: input.groupId,
     userId: input.userId,
-    name: toMemberName(await findDisplayName(executor, input.userId)),
+    name: toMemberName(displayName),
   };
   await executor.insert(members).values(member);
   return { id: member.id, name: member.name };
 }
 
+type SelfMemberInput = {
+  groupId: string;
+  userId: string;
+  preferredMemberId?: string | null;
+  now: number;
+  generateId: () => string;
+};
+
 /**
- * Makes sure the account has a ledger member in the group, in this order:
- * keep its existing link; else link the preferred member if still unclaimed;
- * else link the one unclaimed, unreserved member named like the account; else
- * create a member named after the account. Run it inside the caller's
- * transaction, after marking any invitation being accepted as claimed so its
- * own member no longer counts as reserved.
+ * The account's member when it has one or one can be linked unambiguously;
+ * otherwise null, with the members it could choose from and its display name.
  */
-export async function ensureSelfMember(
+async function findOrLinkSelfMember(
   executor: SelfMemberExecutor,
-  input: {
-    groupId: string;
-    userId: string;
-    preferredMemberId?: string | null;
-    now: number;
-    generateId: () => string;
-  },
-): Promise<MemberRef> {
+  input: SelfMemberInput,
+): Promise<{ member: MemberRef | null; choices: MemberRef[]; displayName: string | null }> {
   const groupMembers = await executor
     .select({ id: members.id, name: members.name, userId: members.userId })
     .from(members)
@@ -107,42 +106,73 @@ export async function ensureSelfMember(
 
   const existing = groupMembers.find((member) => member.userId === input.userId);
   if (existing) {
-    return { id: existing.id, name: existing.name };
+    return { member: { id: existing.id, name: existing.name }, choices: [], displayName: null };
   }
+
+  const tryLink = async (memberId: string) => {
+    const member = await linkUnclaimedMember(executor, input.groupId, memberId, input.userId);
+    return member ? { member, choices: [], displayName: null } : null;
+  };
 
   const unclaimed = groupMembers.filter((member) => member.userId === null);
-  const candidate =
-    unclaimed.find((member) => member.id === input.preferredMemberId) ??
-    (await findNameMatch(executor, input, unclaimed));
-  if (candidate) {
-    const linked = await linkUnclaimedMember(
-      executor,
-      input.groupId,
-      candidate.id,
-      input.userId,
-    );
-    if (linked) {
-      return linked;
-    }
+  const preferred = unclaimed.find((member) => member.id === input.preferredMemberId);
+  const linkedPreferred = preferred ? await tryLink(preferred.id) : null;
+  if (linkedPreferred) {
+    return linkedPreferred;
   }
 
-  return createSelfMember(executor, input);
+  const choices = await listChoosableMembers(executor, input, unclaimed);
+  const displayName = await findDisplayName(executor, input.userId);
+  const match = findUniqueNameMatch(displayName, choices);
+  const linkedMatch = match ? await tryLink(match.id) : null;
+  return linkedMatch ?? { member: null, choices, displayName };
 }
 
-async function findNameMatch(
+/**
+ * Makes sure the account has a member in the group, in this order: keep its
+ * existing link; else link the preferred member if still unclaimed; else link
+ * the one unclaimed, unreserved member named like the account; else create a
+ * member named after the account. Run it inside the caller's transaction,
+ * after marking any invitation being accepted as claimed so its own member no
+ * longer counts as reserved.
+ */
+export async function ensureSelfMember(
   executor: SelfMemberExecutor,
-  input: { groupId: string; userId: string; now: number },
-  unclaimed: MemberRef[],
+  input: SelfMemberInput,
+): Promise<MemberRef> {
+  const found = await findOrLinkSelfMember(executor, input);
+  return found.member ?? insertSelfMember(executor, input, found.displayName);
+}
+
+/**
+ * Like ensureSelfMember, but when no name matches and the group has unclaimed
+ * names the account could be, it links nothing and returns null. The group
+ * page then asks "Which one is you?" instead of adding a second entry for
+ * someone the owner already added under another name.
+ */
+export async function ensureSelfMemberOrAsk(
+  executor: SelfMemberExecutor,
+  input: SelfMemberInput,
 ): Promise<MemberRef | null> {
+  const found = await findOrLinkSelfMember(executor, input);
+  if (found.member || found.choices.length > 0) {
+    return found.member;
+  }
+  return insertSelfMember(executor, input, found.displayName);
+}
+
+/** Unclaimed members that no active invitation has promised to someone else. */
+async function listChoosableMembers(
+  executor: SelfMemberExecutor,
+  input: { groupId: string; now: number },
+  unclaimed: MemberRef[],
+): Promise<MemberRef[]> {
   if (unclaimed.length === 0) {
-    return null;
+    return [];
   }
 
   const reserved = await listReservedMemberIds(executor, input.groupId, input.now);
-  return findUniqueNameMatch(
-    await findDisplayName(executor, input.userId),
-    unclaimed.filter((member) => !reserved.has(member.id)),
-  );
+  return unclaimed.filter((member) => !reserved.has(member.id));
 }
 
 /**
@@ -173,7 +203,7 @@ export async function claimSelfMember<TSchema extends Record<string, unknown>>(
     }
 
     if (input.memberId === null) {
-      await createSelfMember(tx, input);
+      await insertSelfMember(tx, input, await findDisplayName(tx, input.userId));
       return true;
     }
 

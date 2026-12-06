@@ -12,8 +12,7 @@ import {
   parseGroupAccessTarget,
   parseGroupInvitationTarget,
 } from "@/lib/group-access-management-form";
-import { parseGroupInvitationForm } from "@/lib/group-invitation-form";
-import { generateGroupInvitationToken } from "@/lib/group-invitation-token";
+import { isGroupShareLinkToken } from "@/lib/group-share-link-token";
 import { parseMemberAccountLinkForm } from "@/lib/member-account-link-form";
 import { hashPassword } from "@/lib/password";
 import { createAuthAttemptStore } from "@/lib/server/auth-attempt-store";
@@ -21,13 +20,10 @@ import { createAuthRateLimiter } from "@/lib/server/auth-rate-limit";
 import { getTrustedRequestSource } from "@/lib/server/auth-request-source";
 import { GROUP_INVITATION_COOKIE_NAME } from "@/lib/server/group-invitation-cookie";
 import {
-  createGroupInvitationClaimStore,
-  isInvitationAuthorizedForSignup,
-} from "@/lib/server/group-invitation-claims";
-import {
-  createGroupSharingStore,
-  shareGroup,
-} from "@/lib/server/group-sharing";
+  createGroupShareLink,
+  resetGroupShareLink,
+  turnOffGroupShareLink,
+} from "@/lib/server/group-share-links";
 import {
   cancelGroupInvitation,
   createGroupAccessManagementStore,
@@ -37,19 +33,13 @@ import {
   createMemberAccountLinkStore,
   setAccountMemberLink,
 } from "@/lib/server/member-account-links";
+import { isSignupAuthorizedForPendingJoin } from "@/lib/server/pending-group-join";
 import { requireGroupOwner } from "@/lib/server/session";
 import { createSignupAccountAttempt } from "@/lib/server/signup-account";
 import { createUser, findUserByEmail } from "@/lib/server/users";
-import { generateId } from "@/lib/utils";
 
 export type AuthFormState = {
   error?: string;
-};
-
-export type InviteFormState = {
-  error?: string;
-  success?: string;
-  invitationPath?: string;
 };
 
 export type MemberAccountLinkFormState = {
@@ -65,6 +55,10 @@ export type AccessManagementFormState = {
 const LOGIN_UNAVAILABLE_MESSAGE =
   "That email and password do not match, or too many attempts were made. Try again later.";
 const INVITATION_CLAIM_CONTINUE_PATH = "/invite/continue";
+const INVITATION_TIMED_OUT_MESSAGE =
+  "Your invitation timed out. Open the link again to continue.";
+const GROUP_LINK_UNAVAILABLE_MESSAGE =
+  "This group link no longer works. Ask the group owner for a new one.";
 
 export async function loginAction(
   _previousState: AuthFormState,
@@ -122,6 +116,10 @@ export async function signupAction(
   const invitationToken = useAppInviteCode
     ? undefined
     : storedInvitationToken;
+  // The form was shown for an invitation, but its cookie has since expired.
+  if (formData.get("_groupInvitation") === "1" && !useAppInviteCode && !invitationToken) {
+    return { error: INVITATION_TIMED_OUT_MESSAGE };
+  }
   if (!invitationToken) {
     const configError = getAuthConfigError({
       AUTH_SECRET: secret,
@@ -152,15 +150,15 @@ export async function signupAction(
       ...(invitationToken
         ? {
             authorizeAlternativeInvite: (normalizedEmail: string) =>
-              isInvitationAuthorizedForSignup(
-                createGroupInvitationClaimStore(db),
-                {
-                  rawToken: invitationToken,
-                  secret,
-                  email: normalizedEmail,
-                  now: Date.now(),
-                },
-              ),
+              isSignupAuthorizedForPendingJoin(db, {
+                rawToken: invitationToken,
+                secret,
+                email: normalizedEmail,
+                now: Date.now(),
+              }),
+            ...(isGroupShareLinkToken(invitationToken)
+              ? { alternativeInviteUnavailableMessage: GROUP_LINK_UNAVAILABLE_MESSAGE }
+              : {}),
           }
         : {}),
     },
@@ -195,57 +193,6 @@ export async function signupAction(
 
 export async function logoutAction() {
   await signOut({ redirectTo: "/login" });
-}
-
-export async function inviteUserToGroupAction(
-  groupId: string,
-  _previousState: InviteFormState,
-  formData: FormData
-): Promise<InviteFormState> {
-  await requireGroupOwner(groupId);
-
-  const parsed = parseGroupInvitationForm(formData);
-  if (!parsed.success) {
-    return { error: "Enter a valid email address." };
-  }
-
-  const secret = process.env.AUTH_SECRET;
-  if (!secret) {
-    return { error: "Authentication is not configured yet. Add AUTH_SECRET in Vercel." };
-  }
-
-  const result = await shareGroup(createGroupSharingStore(db), {
-    groupId,
-    ...parsed.data,
-    secret,
-    now: Date.now(),
-    generateId,
-    generateToken: generateGroupInvitationToken,
-  });
-
-  if (result.kind === "invalid-member") {
-    return { error: "Choose a valid name." };
-  }
-
-  if (result.kind === "already-shared") {
-    return { error: "That user already has access to this group." };
-  }
-
-  revalidatePath("/");
-  revalidatePath(`/groups/${groupId}`);
-
-  if (result.kind === "invitation-created") {
-    return {
-      success: `Invitation created for ${result.email}.`,
-      invitationPath: result.invitationPath,
-    };
-  }
-
-  return {
-    success: result.memberName
-      ? `Shared with ${result.email}. They joined as ${result.memberName}.`
-      : `Shared with ${result.email}.`,
-  };
 }
 
 export async function setMemberAccountLinkAction(
@@ -335,4 +282,47 @@ export async function cancelGroupInvitationAction(
 
   revalidatePath(`/groups/${groupId}`);
   redirect(`/groups/${groupId}?accessManagement=invitation-cancelled`);
+}
+
+export async function createGroupShareLinkAction(
+  groupId: string,
+): Promise<AccessManagementFormState> {
+  const { user } = await requireGroupOwner(groupId);
+  return updateGroupShareLink(groupId, "link-created", "create", () =>
+    createGroupShareLink(db, { groupId, userId: user.id, now: Date.now() }),
+  );
+}
+
+export async function resetGroupShareLinkAction(
+  groupId: string,
+): Promise<AccessManagementFormState> {
+  const { user } = await requireGroupOwner(groupId);
+  return updateGroupShareLink(groupId, "link-reset", "reset", () =>
+    resetGroupShareLink(db, { groupId, userId: user.id, now: Date.now() }),
+  );
+}
+
+export async function turnOffGroupShareLinkAction(
+  groupId: string,
+): Promise<AccessManagementFormState> {
+  await requireGroupOwner(groupId);
+  return updateGroupShareLink(groupId, "link-off", "turn off", () =>
+    turnOffGroupShareLink(db, groupId),
+  );
+}
+
+async function updateGroupShareLink(
+  groupId: string,
+  status: "link-created" | "link-reset" | "link-off",
+  verb: string,
+  update: () => Promise<void>,
+): Promise<AccessManagementFormState> {
+  try {
+    await update();
+  } catch {
+    return { error: `We could not ${verb} the group link. Try again.` };
+  }
+
+  revalidatePath(`/groups/${groupId}`);
+  redirect(`/groups/${groupId}?accessManagement=${status}`);
 }
