@@ -25,7 +25,7 @@ describe("readMigrations", () => {
     expect(baseline?.hash).toBe(
       "41e17c250387a1851720407c1bc4bd0faf7fb65e1d088261eece1fb3a74bbf95",
     );
-    expect(migrations.at(-1)?.folderMillis).toBe(1785449603211);
+    expect(migrations.at(-1)?.folderMillis).toBe(1796570408610);
   });
 });
 
@@ -75,13 +75,14 @@ describe("buildExpectedFingerprint", () => {
     expect(diffFingerprints(expected, await buildFingerprint(production))).toEqual([]);
   });
 
-  it("keeps the correction valid at 0009 and includes auth_attempts", async () => {
+  it("keeps the correction valid at the latest migration and includes its tables", async () => {
     const migrations = readMigrations();
     const expected = await buildExpectedFingerprint(migrations, migrations.at(-1).folderMillis);
 
     expect(expected.groups.foreignKeys).toEqual([GROUPS_FK_PRODUCTION]);
     expect(expected.auth_attempts).toBeDefined();
     expect(expected.group_invitations).toBeDefined();
+    expect(expected.group_share_links).toBeDefined();
   });
 });
 
@@ -162,7 +163,7 @@ describe("classifyDatabaseState", () => {
     expect(result).toEqual({ action: "MIGRATE", fromMillis: intermediate.folderMillis });
   });
 
-  it("is a no-op once the ledger reaches 0009", async () => {
+  it("is a no-op once the ledger reaches the latest migration", async () => {
     const migrations = readMigrations();
     const client = await productionDatabase(migrations, LATEST_MILLIS);
     await addLedger(client, [[migrations.at(-1).hash, LATEST_MILLIS]]);
@@ -196,7 +197,7 @@ describe("classifyDatabaseState", () => {
 
   it("refuses when the ledger level and the schema disagree", async () => {
     const migrations = readMigrations();
-    // Ledger claims 0009 but the schema is still at 0003.
+    // Ledger claims the latest migration but the schema is still at 0003.
     const client = await productionDatabase(migrations, BASELINE_MILLIS);
     await addLedger(client, [[migrations.at(-1).hash, LATEST_MILLIS]]);
 
@@ -222,9 +223,9 @@ describe("classifyDatabaseState", () => {
     expect(result).toEqual({ action: "MIGRATE", fromMillis: intermediate.folderMillis });
   });
 
-  it("refuses when ledger claims 0003 baseline but schema is at 0009", async () => {
+  it("refuses when ledger claims 0003 baseline but schema is at the latest migration", async () => {
     const migrations = readMigrations();
-    // Schema is at 0009 but ledger claims 0003.
+    // Schema is at the latest migration but ledger claims 0003.
     const client = await productionDatabase(migrations, LATEST_MILLIS);
     const baseline = migrations.find((m) => m.folderMillis === BASELINE_MILLIS);
     await addLedger(client, [[baseline.hash, BASELINE_MILLIS]]);

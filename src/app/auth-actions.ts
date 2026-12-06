@@ -14,6 +14,7 @@ import {
 } from "@/lib/group-access-management-form";
 import { parseGroupInvitationForm } from "@/lib/group-invitation-form";
 import { generateGroupInvitationToken } from "@/lib/group-invitation-token";
+import { isGroupShareLinkToken } from "@/lib/group-share-link-token";
 import { parseMemberAccountLinkForm } from "@/lib/member-account-link-form";
 import { hashPassword } from "@/lib/password";
 import { createAuthAttemptStore } from "@/lib/server/auth-attempt-store";
@@ -24,6 +25,11 @@ import {
   createGroupInvitationClaimStore,
   isInvitationAuthorizedForSignup,
 } from "@/lib/server/group-invitation-claims";
+import {
+  isGroupShareLinkActive,
+  resetGroupShareLink,
+  turnOffGroupShareLink,
+} from "@/lib/server/group-share-links";
 import {
   createGroupSharingStore,
   shareGroup,
@@ -151,16 +157,23 @@ export async function signupAction(
       createUser,
       ...(invitationToken
         ? {
+            // A group share link lets anyone holding it sign up; an email
+            // invitation only lets the invited address sign up.
             authorizeAlternativeInvite: (normalizedEmail: string) =>
-              isInvitationAuthorizedForSignup(
-                createGroupInvitationClaimStore(db),
-                {
-                  rawToken: invitationToken,
-                  secret,
-                  email: normalizedEmail,
-                  now: Date.now(),
-                },
-              ),
+              isGroupShareLinkToken(invitationToken)
+                ? isGroupShareLinkActive(db, {
+                    rawToken: invitationToken,
+                    secret,
+                  })
+                : isInvitationAuthorizedForSignup(
+                    createGroupInvitationClaimStore(db),
+                    {
+                      rawToken: invitationToken,
+                      secret,
+                      email: normalizedEmail,
+                      now: Date.now(),
+                    },
+                  ),
           }
         : {}),
     },
@@ -335,4 +348,42 @@ export async function cancelGroupInvitationAction(
 
   revalidatePath(`/groups/${groupId}`);
   redirect(`/groups/${groupId}?accessManagement=invitation-cancelled`);
+}
+
+export async function createGroupShareLinkAction(groupId: string): Promise<void> {
+  const { user } = await requireGroupOwner(groupId);
+  await resetGroupShareLink(db, { groupId, userId: user.id, now: Date.now() });
+
+  revalidatePath(`/groups/${groupId}`);
+  redirect(`/groups/${groupId}?accessManagement=link-created`);
+}
+
+export async function resetGroupShareLinkAction(
+  groupId: string,
+): Promise<AccessManagementFormState> {
+  const { user } = await requireGroupOwner(groupId);
+
+  try {
+    await resetGroupShareLink(db, { groupId, userId: user.id, now: Date.now() });
+  } catch {
+    return { error: "We could not reset the group link. Try again." };
+  }
+
+  revalidatePath(`/groups/${groupId}`);
+  redirect(`/groups/${groupId}?accessManagement=link-reset`);
+}
+
+export async function turnOffGroupShareLinkAction(
+  groupId: string,
+): Promise<AccessManagementFormState> {
+  await requireGroupOwner(groupId);
+
+  try {
+    await turnOffGroupShareLink(db, groupId);
+  } catch {
+    return { error: "We could not turn off the group link. Try again." };
+  }
+
+  revalidatePath(`/groups/${groupId}`);
+  redirect(`/groups/${groupId}?accessManagement=link-off`);
 }

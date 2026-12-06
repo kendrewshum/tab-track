@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { db } from "@/db";
+import { isGroupShareLinkToken } from "@/lib/group-share-link-token";
 import { createAuthAttemptStore } from "@/lib/server/auth-attempt-store";
 import { createAuthRateLimiter } from "@/lib/server/auth-rate-limit";
 import { getTrustedRequestSource } from "@/lib/server/auth-request-source";
@@ -13,7 +14,9 @@ import {
   claimGroupInvitation,
   createGroupInvitationClaimStore,
 } from "@/lib/server/group-invitation-claims";
+import { joinGroupWithShareLink } from "@/lib/server/group-share-links";
 import { getCurrentUser } from "@/lib/server/session";
+import { generateId } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -84,17 +87,22 @@ export async function GET(request: Request) {
       });
     }
 
-    const result = await claimGroupInvitation(
-      createGroupInvitationClaimStore(db),
-      {
-        rawToken,
-        secret,
-        user,
-        now: Date.now(),
-      },
-    );
+    const result = isGroupShareLinkToken(rawToken)
+      ? await joinGroupWithShareLink(db, {
+          rawToken,
+          secret,
+          userId: user.id,
+          now: Date.now(),
+          generateId,
+        })
+      : await claimGroupInvitation(createGroupInvitationClaimStore(db), {
+          rawToken,
+          secret,
+          user,
+          now: Date.now(),
+        });
 
-    if (result.kind === "claimed") {
+    if (result.kind === "claimed" || result.kind === "joined") {
       try {
         await limiter.succeed(attempt.reservation);
       } catch {

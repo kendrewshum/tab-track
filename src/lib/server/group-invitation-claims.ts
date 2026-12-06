@@ -158,11 +158,19 @@ export async function claimGroupInvitation(
       return { kind: "claimed", groupId: invitation.groupId };
     });
 
-  // SQLITE_BUSY rejects and rolls back the whole write transaction. Retrying
-  // re-enters the same guarded claim flow; partial claim/access writes never carry over.
+  return retryWhenDatabaseBusy(runClaimTransaction);
+}
+
+/**
+ * SQLITE_BUSY rejects and rolls back the whole write transaction. Retrying
+ * re-enters the same guarded flow; partial writes never carry over.
+ */
+export async function retryWhenDatabaseBusy<T>(
+  runTransaction: () => Promise<T>,
+): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await runClaimTransaction();
+      return await runTransaction();
     } catch (error) {
       if (
         !isDatabaseBusy(error) ||
@@ -201,7 +209,7 @@ async function selectActiveInvitation(
   return invitation ?? null;
 }
 
-function isMemberLinkUniqueConflict(error: unknown): boolean {
+export function isMemberLinkUniqueConflict(error: unknown): boolean {
   if (
     typeof error !== "object" ||
     error === null ||

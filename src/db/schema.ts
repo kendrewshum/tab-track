@@ -126,6 +126,29 @@ export const groupInvitations = sqliteTable(
   }),
 );
 
+// One reusable join link per group. The link's token is derived from `id`
+// with AUTH_SECRET (see src/lib/group-share-link-token.ts), so the owner can
+// copy it again at any time while the database alone cannot forge it.
+// Resetting the link replaces the row; turning it off deletes it.
+export const groupShareLinks = sqliteTable(
+  "group_share_links",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    createdByUserId: text("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => ({
+    groupUniqueIndex: uniqueIndex("group_share_links_group_unique").on(
+      table.groupId,
+    ),
+  }),
+);
+
 export const expenses = sqliteTable(
   "expenses",
   {

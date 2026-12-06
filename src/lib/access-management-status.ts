@@ -10,6 +10,12 @@ export function getAccessManagementStatus(
       return "Access removed.";
     case "invitation-cancelled":
       return "Invitation cancelled.";
+    case "link-created":
+      return "Group link created.";
+    case "link-reset":
+      return "Group link reset. The old link no longer works.";
+    case "link-off":
+      return "Group link turned off.";
     default:
       return undefined;
   }

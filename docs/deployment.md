@@ -16,7 +16,7 @@ these variables in the matching Vercel environment:
 | --- | --- |
 | `TURSO_DATABASE_URL` | `libsql://` URL for that environment's Turso database |
 | `TURSO_AUTH_TOKEN` | Token scoped to that database |
-| `AUTH_SECRET` | Long, random secret used to protect authentication state |
+| `AUTH_SECRET` | Long, random secret used to protect authentication state. It also signs group share links, so changing it stops every existing share link working |
 | `APP_INVITE_CODE` | Shared code required by the current signup flow |
 
 Do not copy Production database credentials into Preview. Local development can

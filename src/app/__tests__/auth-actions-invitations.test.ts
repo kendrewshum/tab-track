@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
   getTrustedRequestSource: vi.fn(),
   hashPassword: vi.fn(),
+  isGroupShareLinkActive: vi.fn(),
   isInvitationAuthorizedForSignup: vi.fn(),
   revalidatePath: vi.fn(),
   redirect: vi.fn(),
@@ -71,6 +72,9 @@ vi.mock("@/lib/group-invitation-token", async (importOriginal) => {
 vi.mock("@/lib/server/group-sharing", () => ({
   createGroupSharingStore: mocks.createGroupSharingStore,
   shareGroup: mocks.shareGroup,
+}));
+vi.mock("@/lib/server/group-share-links", () => ({
+  isGroupShareLinkActive: mocks.isGroupShareLinkActive,
 }));
 vi.mock("@/lib/server/auth-attempt-store", () => ({
   createAuthAttemptStore: mocks.createAuthAttemptStore,
@@ -557,6 +561,42 @@ describe("invitation-aware authentication actions", () => {
     expect(mocks.createUser).not.toHaveBeenCalled();
     expect(mocks.signIn).not.toHaveBeenCalled();
     expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
+
+  test("lets anyone holding an active group share link create an account without the app code", async () => {
+    const shareLinkToken = "link-id.signature";
+    cookieStore = requestCookieStore(shareLinkToken);
+    mocks.cookies.mockResolvedValue(cookieStore);
+    mocks.isGroupShareLinkActive.mockResolvedValue(true);
+
+    await expect(signupAction({}, signupForm())).resolves.toEqual({});
+
+    expect(mocks.isGroupShareLinkActive).toHaveBeenCalledWith(
+      { mocked: "db" },
+      { rawToken: shareLinkToken, secret: "test-auth-secret" },
+    );
+    expect(mocks.isInvitationAuthorizedForSignup).not.toHaveBeenCalled();
+    expect(mocks.createUser).toHaveBeenCalledWith({
+      email: "friend@example.com",
+      displayName: "Friend",
+      passwordHash: "password-hash",
+    });
+    expect(mocks.signIn).toHaveBeenCalledWith("credentials", {
+      email: "friend@example.com",
+      password: "password123",
+      redirectTo: "/invite/continue",
+    });
+  });
+
+  test("still requires the app code once a group share link is reset or turned off", async () => {
+    cookieStore = requestCookieStore("link-id.signature");
+    mocks.cookies.mockResolvedValue(cookieStore);
+    mocks.isGroupShareLinkActive.mockResolvedValue(false);
+
+    await expect(signupAction({}, signupForm())).resolves.toEqual({
+      error: "That invite code is not valid.",
+    });
+    expect(mocks.createUser).not.toHaveBeenCalled();
   });
 
   test("still requires the ordinary app invite code without an invitation cookie", async () => {

@@ -4,7 +4,9 @@ import * as React from "react";
 
 import {
   cancelGroupInvitationAction,
+  resetGroupShareLinkAction,
   revokeGroupAccessAction,
+  turnOffGroupShareLinkAction,
   type AccessManagementFormState,
 } from "@/app/auth-actions";
 
@@ -16,12 +18,18 @@ type AccessManagementActionProps =
       groupId: string;
       targetId: string;
       email: string;
+      /** The group link is on, so they could rejoin with it. */
+      shareLinkOn?: boolean;
     }
   | {
       kind: "cancel";
       groupId: string;
       targetId: string;
       email: string;
+    }
+  | {
+      kind: "reset-link" | "turn-off-link";
+      groupId: string;
     };
 
 const actionContent = {
@@ -37,20 +45,46 @@ const actionContent = {
     keepLabel: "Keep invitation",
     pendingLabel: "Cancelling...",
   },
+  "reset-link": {
+    triggerLabel: "Reset link",
+    confirmLabel: "Confirm reset",
+    keepLabel: "Keep link",
+    pendingLabel: "Resetting...",
+  },
+  "turn-off-link": {
+    triggerLabel: "Turn off",
+    confirmLabel: "Confirm turn off",
+    keepLabel: "Keep link",
+    pendingLabel: "Turning off...",
+  },
 } as const;
 
-export function AccessManagementAction({
-  kind,
-  groupId,
-  targetId,
-  email,
-}: AccessManagementActionProps) {
-  const serverAction =
-    kind === "revoke"
-      ? revokeGroupAccessAction
-      : cancelGroupInvitationAction;
+const serverActions = {
+  revoke: revokeGroupAccessAction,
+  cancel: cancelGroupInvitationAction,
+  "reset-link": resetGroupShareLinkAction,
+  "turn-off-link": turnOffGroupShareLinkAction,
+} as const;
+
+function getGuidance(props: AccessManagementActionProps): string {
+  switch (props.kind) {
+    case "revoke":
+      return props.shareLinkOn
+        ? `Remove app access for ${props.email}? Their name and history stay in the group. They can rejoin with the group link until you reset it.`
+        : `Remove app access for ${props.email}? Their name and history stay in the group.`;
+    case "cancel":
+      return `Cancel the invitation for ${props.email}? The current link will stop working.`;
+    case "reset-link":
+      return "Reset the group link? The current link stops working. People already in the group keep their access.";
+    case "turn-off-link":
+      return "Turn off the group link? Nobody new can join with it. People already in the group keep their access.";
+  }
+}
+
+export function AccessManagementAction(props: AccessManagementActionProps) {
+  const { kind, groupId } = props;
   const [state, action, pending] = React.useActionState(
-    serverAction.bind(null, groupId),
+    serverActions[kind].bind(null, groupId),
     initialState,
   );
   const [confirming, setConfirming] = React.useState(false);
@@ -96,10 +130,7 @@ export function AccessManagementAction({
     setConfirming(false);
   }
 
-  const guidance =
-    kind === "revoke"
-      ? `Remove app access for ${email}? Their name and history stay in the group.`
-      : `Cancel the invitation for ${email}? The current link will stop working.`;
+  const guidance = getGuidance(props);
 
   return (
     <div className="min-w-0">
@@ -109,11 +140,13 @@ export function AccessManagementAction({
           onSubmit={markSubmissionStarted}
           className="min-w-0 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3"
         >
-          <input
-            type="hidden"
-            name={kind === "revoke" ? "accessId" : "invitationId"}
-            value={targetId}
-          />
+          {props.kind === "revoke" || props.kind === "cancel" ? (
+            <input
+              type="hidden"
+              name={props.kind === "revoke" ? "accessId" : "invitationId"}
+              value={props.targetId}
+            />
+          ) : null}
           <p
             id={guidanceId}
             className="break-words text-sm text-slate-700"

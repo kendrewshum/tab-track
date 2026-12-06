@@ -13,7 +13,7 @@ import { LEDGER_TABLE } from "../state.mjs";
 export const BASELINE_MILLIS = 1777261198039;
 
 /** Journal timestamp of the newest committed migration. */
-export const LATEST_MILLIS = 1785449603211;
+export const LATEST_MILLIS = 1796570408610;
 
 const clients = [];
 
