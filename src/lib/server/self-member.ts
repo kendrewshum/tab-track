@@ -1,7 +1,7 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull } from "drizzle-orm";
 import type { LibSQLDatabase } from "drizzle-orm/libsql";
 
-import { members, users } from "@/db/schema";
+import { groupInvitations, members, users } from "@/db/schema";
 import { findUniqueNameMatch, toMemberName } from "@/lib/member-identity";
 
 /** A database or an open transaction. */
@@ -11,6 +11,30 @@ export type SelfMemberExecutor = Pick<
 >;
 
 type MemberRef = { id: string; name: string };
+
+/**
+ * Members that a still-active invitation has promised to its recipient. Nobody
+ * else may claim them, by name match or from the "Which one is you?" card.
+ */
+export async function listReservedMemberIds(
+  executor: Pick<SelfMemberExecutor, "select">,
+  groupId: string,
+  now: number,
+): Promise<Set<string>> {
+  const rows = await executor
+    .select({ memberId: groupInvitations.memberId })
+    .from(groupInvitations)
+    .where(
+      and(
+        eq(groupInvitations.groupId, groupId),
+        isNotNull(groupInvitations.memberId),
+        isNull(groupInvitations.claimedAt),
+        isNull(groupInvitations.cancelledAt),
+        gt(groupInvitations.expiresAt, now),
+      ),
+    );
+  return new Set(rows.flatMap((row) => (row.memberId ? [row.memberId] : [])));
+}
 
 async function findDisplayName(
   executor: SelfMemberExecutor,
@@ -61,8 +85,10 @@ async function createSelfMember(
 /**
  * Makes sure the account has a ledger member in the group, in this order:
  * keep its existing link; else link the preferred member if still unclaimed;
- * else link the one unclaimed member named like the account; else create a
- * member named after the account. Run it inside the caller's transaction.
+ * else link the one unclaimed, unreserved member named like the account; else
+ * create a member named after the account. Run it inside the caller's
+ * transaction, after marking any invitation being accepted as claimed so its
+ * own member no longer counts as reserved.
  */
 export async function ensureSelfMember(
   executor: SelfMemberExecutor,
@@ -70,6 +96,7 @@ export async function ensureSelfMember(
     groupId: string;
     userId: string;
     preferredMemberId?: string | null;
+    now: number;
     generateId: () => string;
   },
 ): Promise<MemberRef> {
@@ -86,7 +113,7 @@ export async function ensureSelfMember(
   const unclaimed = groupMembers.filter((member) => member.userId === null);
   const candidate =
     unclaimed.find((member) => member.id === input.preferredMemberId) ??
-    findUniqueNameMatch(await findDisplayName(executor, input.userId), unclaimed);
+    (await findNameMatch(executor, input, unclaimed));
   if (candidate) {
     const linked = await linkUnclaimedMember(
       executor,
@@ -102,11 +129,28 @@ export async function ensureSelfMember(
   return createSelfMember(executor, input);
 }
 
+async function findNameMatch(
+  executor: SelfMemberExecutor,
+  input: { groupId: string; userId: string; now: number },
+  unclaimed: MemberRef[],
+): Promise<MemberRef | null> {
+  if (unclaimed.length === 0) {
+    return null;
+  }
+
+  const reserved = await listReservedMemberIds(executor, input.groupId, input.now);
+  return findUniqueNameMatch(
+    await findDisplayName(executor, input.userId),
+    unclaimed.filter((member) => !reserved.has(member.id)),
+  );
+}
+
 /**
  * Lets an account with access but no member say which member it is
  * (`memberId`), or add itself under its display name (`null`). Only unclaimed
- * members of the same group can be chosen. Returns false when the chosen
- * member is not available; an account that is already linked is left as is.
+ * members of the same group that no active invitation reserves can be chosen.
+ * Returns false when the chosen member is not available; an account that is
+ * already linked is left as is.
  */
 export async function claimSelfMember<TSchema extends Record<string, unknown>>(
   db: LibSQLDatabase<TSchema>,
@@ -114,6 +158,7 @@ export async function claimSelfMember<TSchema extends Record<string, unknown>>(
     groupId: string;
     userId: string;
     memberId: string | null;
+    now: number;
     generateId: () => string;
   },
 ): Promise<boolean> {
@@ -130,6 +175,11 @@ export async function claimSelfMember<TSchema extends Record<string, unknown>>(
     if (input.memberId === null) {
       await createSelfMember(tx, input);
       return true;
+    }
+
+    const reserved = await listReservedMemberIds(tx, input.groupId, input.now);
+    if (reserved.has(input.memberId)) {
+      return false;
     }
 
     return (

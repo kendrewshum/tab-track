@@ -52,30 +52,39 @@ Resolving a member for an account in a group, in order:
 
 1. If the account is already linked to a member in this group, keep it. This
    covers an account whose access was removed and later granted again.
-2. If exactly one *unclaimed* member's name matches the display name (trimmed,
-   whitespace collapsed, case-insensitive), link it. This is what makes a
-   placeholder the owner typed earlier, such as "Bob", become Bob's account.
-3. Otherwise create a new member named after the display name and link it.
+2. If a member was chosen (by the owner when sharing, or on the invitation
+   being accepted) and it is still unclaimed, link it.
+3. If exactly one *unclaimed, unreserved* member's name matches the display
+   name (trimmed, whitespace collapsed, case-insensitive), link it. This is
+   what makes a placeholder the owner typed earlier, such as "Bob", become
+   Bob's account.
+4. Otherwise create a new member named after the display name and link it.
+
+A member is *reserved* while an active invitation (not claimed, cancelled, or
+expired) names it. Reserved members are promised to that invitation's
+recipient, so name matching and the self-claim card skip them. An invitation
+being accepted is marked claimed first, so its own member is never reserved
+against its recipient.
 
 Ambiguous matches, where two unclaimed members share the name, never link
 silently. A new member is created instead, and the owner can correct it.
 
-An explicitly chosen member keeps its current behaviour. If an invitation's
-chosen member is claimed by someone else before the invitation is accepted,
-the claim falls back to the resolution above rather than leaving the account
-without a member.
+If an invitation's chosen member is claimed by someone else before the
+invitation is accepted, resolution continues with steps 3 and 4 rather than
+leaving the account without a member.
 
 ### Accounts that already exist without a member
 
 Groups made before this change, and legacy access grants, still have accounts
 with access but no linked member. When such an account opens the group, a
 **Which one is you?** card lists the unclaimed members and offers
-**I'm not listed — add me as {display name}**. A member matching the display
-name is preselected. Choosing one links it to the account. The owner's link
+**I'm not listed — add me as {display name}**. Reserved members are not
+listed. A member matching the display name is preselected. Choosing one links it to the account. The owner's link
 selector is still available, but nobody has to wait for the owner.
 
 The card is shown only while the viewer has no linked member. The server
-action re-checks that and accepts only an unclaimed member of the same group.
+action re-checks that and accepts only an unclaimed, unreserved member of the
+same group.
 Repeating the action after it has succeeded does nothing.
 
 ## Payoff
@@ -91,22 +100,30 @@ remains the final guard against an account getting two members in one group.
 
 ## Code layout
 
-- `src/lib/member-identity.ts`: a pure planner that applies the resolution
-  rules to a display name and the group's unclaimed members.
-- `src/lib/server/self-member.ts`: `ensureSelfMember`, which runs the
-  resolution inside a caller's transaction, and `claimSelfMember`, used by the
-  group page card.
-- `createGroup`, `shareGroup`, and `claimGroupInvitation` call
-  `ensureSelfMember` inside their existing transactions.
+- `src/lib/member-identity.ts`: pure name helpers. `toMemberName` tidies a
+  display name into a member name, and `findUniqueNameMatch` returns the one
+  member whose normalised name matches, or nothing when it is ambiguous.
+- `src/lib/server/self-member.ts`:
+  - `ensureSelfMember` applies the resolution order above inside the caller's
+    transaction. It takes the chosen member as `preferredMemberId`.
+  - `claimSelfMember` backs the group page card.
+  - `listReservedMemberIds` lists members held by active invitations.
+- `shareGroup` and `claimGroupInvitation` each make one `ensureSelfMember` call
+  in their existing transactions. `createGroup` inserts the creator's linked
+  member directly, dropping any "Who else?" name that repeats the creator's.
+- `src/db/member-order.ts`: `listGroupMembers` returns a group's members in
+  the order they were added. Without it, SQLite may walk the
+  `(group_id, user_id)` index and list unlinked members first.
 
 ## Automated coverage
 
 - Unit: name normalisation, single/ambiguous/no matches, and the empty display
   name fallback.
-- Database: `ensureSelfMember` keeps an existing link, links a unique match,
-  creates when ambiguous, and stays scoped to the group. `shareGroup` and
+- Database: `ensureSelfMember` keeps an existing link, prefers the chosen
+  member, links a unique match, skips reserved members, creates when
+  ambiguous, and stays scoped to the group. `shareGroup` and
   invitation claims resolve a member when none is chosen. `claimSelfMember`
-  rejects claimed and cross-group members and is idempotent.
+  rejects claimed, reserved and cross-group members and is idempotent.
 - E2E: creating a group marks the creator as "you". An invited user signs up
   and appears as a member under their own name with no owner linking. An
   account without a member claims itself from the card.

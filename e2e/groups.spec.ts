@@ -277,6 +277,8 @@ test.describe("Group management", () => {
     await page.goto("/groups/new");
     await expect(page.getByLabel("Your name in this group")).toHaveValue(account.displayName);
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("Solo Start");
+    // Typing your own name again under "Who else?" must not add a second you.
+    await page.getByPlaceholder("Friend 1").fill(` ${account.displayName.toUpperCase()} `);
 
     await page.getByRole("button", { name: "Create Group" }).click();
 
@@ -787,17 +789,24 @@ test.describe("Group management", () => {
       await page.reload();
     };
 
+    // Promise Bob to someone who hasn't joined yet.
+    await page.getByLabel("Email").fill(`reserved-${Date.now()}@example.com`);
+    await page.getByLabel("Joins as").selectOption({ label: "Bob" });
+    await page.getByRole("button", { name: "Share Group" }).click();
+    await expect(page.getByRole("textbox", { name: "Invitation link" })).toBeVisible();
+
     // Simulate an account that predates automatic linking.
     await expect(claimCard).toHaveCount(0);
     await unlinkSelf();
     await expect(claimCard).toBeVisible();
     await expect(youBadge).toHaveCount(0);
+    await expect(claimCard.getByRole("radio", { name: "Bob" })).toHaveCount(0);
 
-    await claimCard.getByRole("radio", { name: "Bob" }).check();
+    await claimCard.getByRole("radio", { name: "Alice" }).check();
     await claimCard.getByRole("button", { name: "That's me" }).click();
     await expect(page).toHaveURL(groupPath);
     await expect(claimCard).toHaveCount(0);
-    await expect(youBadge.locator("xpath=..")).toContainText("Bob");
+    await expect(youBadge.locator("xpath=..")).toContainText("Alice");
 
     await unlinkSelf();
     await claimCard.getByRole("radio", { name: /I'm not listed/ }).check();

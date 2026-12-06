@@ -43,6 +43,7 @@ export type GroupInvitationClaimTransaction = {
     groupId: string,
     userId: string,
     preferredMemberId: string | null,
+    now: number,
   ): Promise<void>;
 };
 
@@ -146,6 +147,7 @@ export async function claimGroupInvitation(
           invitation.groupId,
           input.user.id,
           invitation.memberId,
+          input.now,
         );
       } catch (error) {
         if (!store.isMemberLinkUniqueConflict(error)) {
@@ -313,11 +315,12 @@ export function createGroupInvitationClaimStore<
               });
           },
 
-          async ensureSelfMember(groupId, userId, preferredMemberId) {
+          async ensureSelfMember(groupId, userId, preferredMemberId, now) {
             await ensureSelfMember(tx, {
               groupId,
               userId,
               preferredMemberId,
+              now,
               generateId,
             });
           },

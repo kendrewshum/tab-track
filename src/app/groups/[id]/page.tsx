@@ -23,6 +23,7 @@ import { getAccessManagementStatus } from "@/lib/access-management-status";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { buildPendingInvitationRows } from "@/lib/group-invitations";
 import { buildAccountMemberLinkRows } from "@/lib/member-account-links";
+import { listReservedMemberIds } from "@/lib/server/self-member";
 import { requireGroupAccess } from "@/lib/server/session";
 import {
   buildActivityArchive,
@@ -188,7 +189,14 @@ export default async function GroupPage({
   const debts = simplifyDebts(balances);
   const memberMap = new Map(groupMembers.map((m) => [m.id, m.name]));
   const userMemberId = groupMembers.find((m) => m.userId === user.id)?.id ?? null;
-  const unclaimedMembers = groupMembers.filter((member) => member.userId === null);
+  // Only needed for the "Which one is you?" card, so skip the query otherwise.
+  const reservedMemberIds =
+    userMemberId === null
+      ? await listReservedMemberIds(db, id, Date.now())
+      : new Set<string>();
+  const unclaimedMembers = groupMembers.filter(
+    (member) => member.userId === null && !reservedMemberIds.has(member.id),
+  );
   const totalSpend = groupExpenses.reduce((s, e) => s + e.amount, 0);
   const editedExpenseIds = new Set(groupExpenseRevisions.map((revision) => revision.expenseId));
   const postSettlementEditedExpenseIds = getPostSettlementEditedExpenseIds(

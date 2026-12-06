@@ -7,10 +7,15 @@ import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { groupAccess, groups, members, users } from "@/db/schema";
-import { claimSelfMember, ensureSelfMember } from "@/lib/server/self-member";
+import { groupAccess, groupInvitations, groups, members, users } from "@/db/schema";
+import {
+  claimSelfMember,
+  ensureSelfMember,
+  listReservedMemberIds,
+} from "@/lib/server/self-member";
 
 const cleanups: Array<() => void> = [];
+const now = 1_700_000_000_000;
 
 afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()?.();
@@ -19,7 +24,7 @@ afterEach(() => {
 async function createTestDatabase() {
   const tempDir = mkdtempSync(path.join(tmpdir(), "tab-track-self-member-"));
   const client = createClient({ url: `file:${path.join(tempDir, "test.db")}` });
-  const db = drizzle(client, { schema: { groupAccess, groups, members, users } });
+  const db = drizzle(client, { schema: { groupAccess, groupInvitations, groups, members, users } });
   cleanups.push(() => {
     client.close();
     rmSync(tempDir, { force: true, recursive: true });
@@ -42,6 +47,26 @@ async function createTestDatabase() {
   return db;
 }
 
+type TestDatabase = Awaited<ReturnType<typeof createTestDatabase>>;
+
+async function reserveMember(
+  db: TestDatabase,
+  memberId: string,
+  overrides: Partial<typeof groupInvitations.$inferInsert> = {},
+) {
+  await db.insert(groupInvitations).values({
+    id: `invitation-${memberId}`,
+    groupId: "group-a",
+    email: `${memberId}@example.com`,
+    memberId,
+    tokenHash: `hash-${memberId}`,
+    expiresAt: now + 1_000,
+    createdAt: now - 1_000,
+    updatedAt: now - 1_000,
+    ...overrides,
+  });
+}
+
 function idSequence() {
   let next = 0;
   return () => `generated-${++next}`;
@@ -59,7 +84,7 @@ describe("ensureSelfMember", () => {
     const db = await createTestDatabase();
 
     await expect(
-      ensureSelfMember(db, { groupId: "group-a", userId: "sam", generateId: idSequence() }),
+      ensureSelfMember(db, { groupId: "group-a", userId: "sam", now, generateId: idSequence() }),
     ).resolves.toEqual({ id: "generated-1", name: "Sam Lee" });
     await expect(membersOf(db, "sam")).resolves.toEqual([
       { id: "generated-1", groupId: "group-a", name: "Sam Lee" },
@@ -70,7 +95,7 @@ describe("ensureSelfMember", () => {
     const db = await createTestDatabase();
 
     await expect(
-      ensureSelfMember(db, { groupId: "group-b", userId: "sam", generateId: idSequence() }),
+      ensureSelfMember(db, { groupId: "group-b", userId: "sam", now, generateId: idSequence() }),
     ).resolves.toEqual({ id: "b-sam", name: "sam lee" });
     await expect(membersOf(db, "sam")).resolves.toEqual([
       { id: "b-sam", groupId: "group-b", name: "sam lee" },
@@ -82,7 +107,7 @@ describe("ensureSelfMember", () => {
     await db.insert(members).values({ id: "b-sam-2", groupId: "group-b", name: "Sam Lee" });
 
     await expect(
-      ensureSelfMember(db, { groupId: "group-b", userId: "sam", generateId: idSequence() }),
+      ensureSelfMember(db, { groupId: "group-b", userId: "sam", now, generateId: idSequence() }),
     ).resolves.toEqual({ id: "generated-1", name: "Sam Lee" });
   });
 
@@ -91,7 +116,7 @@ describe("ensureSelfMember", () => {
     await db.update(users).set({ displayName: "Other" }).where(eq(users.id, "sam"));
 
     await expect(
-      ensureSelfMember(db, { groupId: "group-a", userId: "sam", generateId: idSequence() }),
+      ensureSelfMember(db, { groupId: "group-a", userId: "sam", now, generateId: idSequence() }),
     ).resolves.toEqual({ id: "generated-1", name: "Other" });
     await expect(membersOf(db, "other")).resolves.toEqual([
       { id: "a-other", groupId: "group-a", name: "Other" },
@@ -102,9 +127,9 @@ describe("ensureSelfMember", () => {
     const db = await createTestDatabase();
     const generateId = idSequence();
 
-    await ensureSelfMember(db, { groupId: "group-a", userId: "sam", generateId });
+    await ensureSelfMember(db, { groupId: "group-a", userId: "sam", now, generateId });
     await expect(
-      ensureSelfMember(db, { groupId: "group-a", userId: "sam", generateId }),
+      ensureSelfMember(db, { groupId: "group-a", userId: "sam", now, generateId }),
     ).resolves.toEqual({ id: "generated-1", name: "Sam Lee" });
     await expect(membersOf(db, "sam")).resolves.toHaveLength(1);
   });
@@ -118,7 +143,7 @@ describe("ensureSelfMember", () => {
         groupId: "group-a",
         userId: "sam",
         preferredMemberId: "a-open",
-        generateId: idSequence(),
+        now, generateId: idSequence(),
       }),
     ).resolves.toEqual({ id: "a-open", name: "Alex" });
   });
@@ -134,7 +159,7 @@ describe("ensureSelfMember", () => {
         groupId: "group-a",
         userId: "sam",
         preferredMemberId,
-        generateId: idSequence(),
+        now, generateId: idSequence(),
       }),
     ).resolves.toEqual({ id: "generated-1", name: "Sam Lee" });
     await expect(membersOf(db, "sam")).resolves.toEqual([
@@ -152,7 +177,7 @@ describe("ensureSelfMember", () => {
         groupId: "group-a",
         userId: "sam",
         preferredMemberId: "a-new",
-        generateId: idSequence(),
+        now, generateId: idSequence(),
       }),
     ).resolves.toEqual({ id: "a-open", name: "Alex" });
   });
@@ -167,7 +192,7 @@ describe("claimSelfMember", () => {
         groupId: "group-a",
         userId: "sam",
         memberId: "a-open",
-        generateId: idSequence(),
+        now, generateId: idSequence(),
       }),
     ).resolves.toBe(true);
     await expect(membersOf(db, "sam")).resolves.toEqual([
@@ -183,7 +208,7 @@ describe("claimSelfMember", () => {
     const db = await createTestDatabase();
 
     await expect(
-      claimSelfMember(db, { groupId: "group-a", userId: "sam", memberId, generateId: idSequence() }),
+      claimSelfMember(db, { groupId: "group-a", userId: "sam", memberId, now, generateId: idSequence() }),
     ).resolves.toBe(false);
     await expect(membersOf(db, "sam")).resolves.toEqual([]);
   });
@@ -192,7 +217,7 @@ describe("claimSelfMember", () => {
     const db = await createTestDatabase();
 
     await expect(
-      claimSelfMember(db, { groupId: "group-a", userId: "sam", memberId: null, generateId: idSequence() }),
+      claimSelfMember(db, { groupId: "group-a", userId: "sam", memberId: null, now, generateId: idSequence() }),
     ).resolves.toBe(true);
     await expect(membersOf(db, "sam")).resolves.toEqual([
       { id: "generated-1", groupId: "group-a", name: "Sam Lee" },
@@ -201,11 +226,78 @@ describe("claimSelfMember", () => {
 
   it("does nothing once the account already has a member", async () => {
     const db = await createTestDatabase();
-    await claimSelfMember(db, { groupId: "group-a", userId: "sam", memberId: "a-open", generateId: idSequence() });
+    await claimSelfMember(db, { groupId: "group-a", userId: "sam", memberId: "a-open", now, generateId: idSequence() });
 
     await expect(
-      claimSelfMember(db, { groupId: "group-a", userId: "sam", memberId: null, generateId: idSequence() }),
+      claimSelfMember(db, { groupId: "group-a", userId: "sam", memberId: null, now, generateId: idSequence() }),
     ).resolves.toBe(true);
     await expect(membersOf(db, "sam")).resolves.toHaveLength(1);
+  });
+});
+
+describe("reserved members", () => {
+  it("counts only members of active invitations in the group", async () => {
+    const db = await createTestDatabase();
+    await db.insert(members).values([
+      { id: "a-expired", groupId: "group-a", name: "Expired" },
+      { id: "a-claimed", groupId: "group-a", name: "Claimed" },
+      { id: "a-cancelled", groupId: "group-a", name: "Cancelled" },
+    ]);
+    await reserveMember(db, "a-open");
+    await reserveMember(db, "a-expired", { expiresAt: now });
+    await reserveMember(db, "a-claimed", { claimedAt: now - 1 });
+    await reserveMember(db, "a-cancelled", { cancelledAt: now - 1 });
+    await reserveMember(db, "b-sam", { groupId: "group-b" });
+
+    await expect(listReservedMemberIds(db, "group-a", now)).resolves.toEqual(
+      new Set(["a-open"]),
+    );
+  });
+
+  it("does not name-match a member another invitation reserves", async () => {
+    const db = await createTestDatabase();
+    await db.insert(members).values({ id: "a-sam", groupId: "group-a", name: "Sam Lee" });
+    await reserveMember(db, "a-sam");
+
+    await expect(
+      ensureSelfMember(db, { groupId: "group-a", userId: "sam", now, generateId: idSequence() }),
+    ).resolves.toEqual({ id: "generated-1", name: "Sam Lee" });
+    await expect(membersOf(db, "other")).resolves.toHaveLength(1);
+    const [reserved] = await db
+      .select({ userId: members.userId })
+      .from(members)
+      .where(eq(members.id, "a-sam"));
+    expect(reserved?.userId).toBeNull();
+  });
+
+  it("still links a reserved member when it is the preferred one", async () => {
+    const db = await createTestDatabase();
+    await reserveMember(db, "a-open");
+
+    await expect(
+      ensureSelfMember(db, {
+        groupId: "group-a",
+        userId: "sam",
+        preferredMemberId: "a-open",
+        now,
+        generateId: idSequence(),
+      }),
+    ).resolves.toEqual({ id: "a-open", name: "Alex" });
+  });
+
+  it("refuses to let someone else claim a reserved member from the card", async () => {
+    const db = await createTestDatabase();
+    await reserveMember(db, "a-open");
+
+    await expect(
+      claimSelfMember(db, {
+        groupId: "group-a",
+        userId: "sam",
+        memberId: "a-open",
+        now,
+        generateId: idSequence(),
+      }),
+    ).resolves.toBe(false);
+    await expect(membersOf(db, "sam")).resolves.toEqual([]);
   });
 });

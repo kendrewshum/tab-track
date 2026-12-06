@@ -52,6 +52,7 @@ type GroupSharingTransaction = {
     groupId: string,
     userId: string,
     preferredMemberId: string | null,
+    now: number,
   ): Promise<{ name: string }>;
   createOrRotateInvitation(input: {
     id: string;
@@ -125,6 +126,7 @@ export async function shareGroup(
         input.groupId,
         user.id,
         member?.id ?? null,
+        input.now,
       );
       return { kind: "access-granted", email, memberName: selfMember.name };
     } catch (error) {
@@ -223,8 +225,8 @@ export function createGroupSharingStore<
             });
           },
 
-          ensureSelfMember: (groupId, userId, preferredMemberId) =>
-            ensureSelfMember(tx, { groupId, userId, preferredMemberId, generateId }),
+          ensureSelfMember: (groupId, userId, preferredMemberId, now) =>
+            ensureSelfMember(tx, { groupId, userId, preferredMemberId, now, generateId }),
 
           async createOrRotateInvitation(input) {
             await tx

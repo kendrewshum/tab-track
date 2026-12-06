@@ -26,7 +26,11 @@ import {
 import { parseExpenseForm, parseSettlementForm } from "@/lib/form-parsing";
 import { generateId } from "@/lib/utils";
 import { areGroupMemberIds } from "@/lib/group-member-ids";
-import { NEW_SELF_MEMBER_VALUE, toMemberName } from "@/lib/member-identity";
+import {
+  NEW_SELF_MEMBER_VALUE,
+  normalizeMemberName,
+  toMemberName,
+} from "@/lib/member-identity";
 import { claimSelfMember } from "@/lib/server/self-member";
 
 async function findIdempotentSubmission(
@@ -107,7 +111,7 @@ export async function createGroup(formData: FormData) {
   );
   const memberNames = (formData.getAll("members") as string[])
     .map((n) => n.trim())
-    .filter(Boolean);
+    .filter((n) => n && normalizeMemberName(n) !== normalizeMemberName(selfName));
   const actionKind = "createGroup" as const;
   const submissionToken = readSubmissionToken(formData);
 
@@ -219,6 +223,7 @@ export async function claimSelfMemberAction(groupId: string, formData: FormData)
     groupId,
     userId: user.id,
     memberId: choice === NEW_SELF_MEMBER_VALUE ? null : choice,
+    now: Date.now(),
     generateId,
   });
 
