@@ -17,11 +17,13 @@ import {
   settlements,
   users,
 } from "@/db/schema";
+import { listGroupMembers } from "@/db/member-order";
 import { calculateBalances, simplifyDebts } from "@/lib/balances";
 import { getAccessManagementStatus } from "@/lib/access-management-status";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { buildPendingInvitationRows } from "@/lib/group-invitations";
 import { buildAccountMemberLinkRows } from "@/lib/member-account-links";
+import { listReservedMemberIds } from "@/lib/server/self-member";
 import { requireGroupAccess } from "@/lib/server/session";
 import {
   buildActivityArchive,
@@ -39,6 +41,7 @@ import { InviteUserForm } from "./invite-user-form";
 import { MemberAccountLinkForm } from "./member-account-link-form";
 import { AccessManagementAction } from "./access-management-action";
 import { AccessManagementStatus } from "./access-management-status";
+import { ClaimSelfMemberCard } from "./claim-self-member-card";
 
 type MemberRow = typeof members.$inferSelect;
 type ExpenseRow = typeof expenses.$inferSelect;
@@ -54,6 +57,7 @@ export default async function GroupPage({
   searchParams: Promise<{
     activity?: string | string[];
     accessManagement?: string | string[];
+    selfMember?: string | string[];
   }>;
 }) {
   const [{ id }, resolvedSearchParams] = await Promise.all([params, searchParams]);
@@ -71,7 +75,7 @@ export default async function GroupPage({
     ExpenseRow[],
     SettlementRow[],
   ] = await Promise.all([
-    db.select().from(members).where(eq(members.groupId, id)),
+    listGroupMembers(db, id),
     db
       .select()
       .from(expenses)
@@ -185,6 +189,14 @@ export default async function GroupPage({
   const debts = simplifyDebts(balances);
   const memberMap = new Map(groupMembers.map((m) => [m.id, m.name]));
   const userMemberId = groupMembers.find((m) => m.userId === user.id)?.id ?? null;
+  // Only needed for the "Which one is you?" card, so skip the query otherwise.
+  const reservedMemberIds =
+    userMemberId === null
+      ? await listReservedMemberIds(db, id, Date.now())
+      : new Set<string>();
+  const unclaimedMembers = groupMembers.filter(
+    (member) => member.userId === null && !reservedMemberIds.has(member.id),
+  );
   const totalSpend = groupExpenses.reduce((s, e) => s + e.amount, 0);
   const editedExpenseIds = new Set(groupExpenseRevisions.map((revision) => revision.expenseId));
   const postSettlementEditedExpenseIds = getPostSettlementEditedExpenseIds(
@@ -227,7 +239,7 @@ export default async function GroupPage({
           </Link>
           <h1 className="text-2xl font-bold text-slate-900 mt-1">{group.name}</h1>
           <p className="text-sm text-slate-500">
-            {groupMembers.length} members ·{" "}
+            {groupMembers.length} member{groupMembers.length !== 1 ? "s" : ""} ·{" "}
             <span className="font-mono tabular-nums">{formatCurrency(totalSpend)}</span> total
             spent
           </p>
@@ -240,6 +252,15 @@ export default async function GroupPage({
           Expense
         </Link>
       </div>
+
+      {userMemberId === null && (
+        <ClaimSelfMemberCard
+          groupId={id}
+          displayName={user.displayName}
+          unclaimedMembers={unclaimedMembers}
+          unavailable={resolvedSearchParams.selfMember === "unavailable"}
+        />
+      )}
 
       {/* Phone actions, pinned within thumb reach */}
       <div className="sm:hidden fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 backdrop-blur px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -387,7 +408,7 @@ export default async function GroupPage({
                     </Link>
                     <ConfirmDeleteButton
                       action={deleteExpense.bind(null, id, expense.id)}
-                      message="Delete this expense from the active ledger? Its activity history will be preserved."
+                      message="Delete this expense? It will no longer count toward balances, but it stays in the activity history."
                       pendingLabel="Deleting..."
                       className="text-slate-300 hover:text-red-400 transition-colors text-lg leading-none disabled:opacity-70 disabled:cursor-not-allowed"
                       title="Delete expense"
@@ -406,8 +427,8 @@ export default async function GroupPage({
       <section>
         <h2 className="font-semibold text-slate-900 mb-1">Activity</h2>
         <p className="text-sm text-slate-500 mb-3">
-          Payments stay in history even if older expenses are edited later. If the current
-          ledger shows debt again, record another payment.
+          Payments stay in history even if older expenses are edited later. If the balances
+          show debt again, record another payment.
         </p>
         {activityEvents.length === 0 ? (
           <div className="text-center py-8 px-4 bg-slate-100/70 rounded-2xl">
@@ -536,8 +557,7 @@ export default async function GroupPage({
           <AccessManagementStatus message={accessManagementStatus ?? null} />
           <div className="bg-white border border-slate-200 rounded-xl p-4">
             <p className="text-sm text-slate-500 mb-3">
-              Registered accounts receive access immediately. Everyone else receives an
-              invitation link to create an account.
+              Share by email. People without an account get an invite link.
             </p>
             <InviteUserForm groupId={id} choices={inviteMemberChoices} />
             <div className="mt-4 border-t border-slate-100 pt-4">
@@ -589,11 +609,9 @@ export default async function GroupPage({
                         <p className="break-words text-sm font-medium text-slate-800">
                           {invitation.email}
                         </p>
-                        {invitation.memberName ? (
-                          <p className="mt-1 text-xs text-slate-500">
-                            Ledger member: {invitation.memberName}
-                          </p>
-                        ) : null}
+                        <p className="mt-1 text-xs text-slate-500">
+                          {`Joins as: ${invitation.memberName ?? "a new member using their name"}`}
+                        </p>
                         <p className="mt-1 text-xs text-slate-500">
                           Expires{" "}
                           <time

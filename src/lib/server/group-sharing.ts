@@ -1,14 +1,21 @@
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { LibSQLDatabase } from "drizzle-orm/libsql";
 
 import { groupAccess, groupInvitations, members, users } from "@/db/schema";
+import { generateId } from "@/lib/utils";
 import {
   getGroupInvitationExpiry,
   hashGroupInvitationToken,
 } from "@/lib/group-invitation-token";
+import { ensureSelfMember } from "@/lib/server/self-member";
 
 export type ShareGroupResult =
-  | { kind: "access-granted"; email: string; memberLinked: boolean }
+  | {
+      kind: "access-granted";
+      email: string;
+      /** The member the account is linked to, or null if linking conflicted. */
+      memberName: string | null;
+    }
   | {
       kind: "invitation-created";
       email: string;
@@ -40,11 +47,13 @@ type GroupSharingTransaction = {
     groupId: string;
     userId: string;
   }): Promise<void>;
-  linkMember(
+  /** Keeps, links (preferring the chosen member) or creates the account's member. */
+  ensureSelfMember(
     groupId: string,
-    memberId: string,
     userId: string,
-  ): Promise<boolean>;
+    preferredMemberId: string | null,
+    now: number,
+  ): Promise<{ name: string }>;
   createOrRotateInvitation(input: {
     id: string;
     groupId: string;
@@ -112,19 +121,17 @@ export async function shareGroup(
       userId: user.id,
     });
 
-    if (member === null) {
-      return { kind: "access-granted", email, memberLinked: false };
-    }
-    if (member.userId === user.id) {
-      return { kind: "access-granted", email, memberLinked: true };
-    }
-
     try {
-      const memberLinked = await tx.linkMember(input.groupId, member.id, user.id);
-      return { kind: "access-granted", email, memberLinked };
+      const selfMember = await tx.ensureSelfMember(
+        input.groupId,
+        user.id,
+        member?.id ?? null,
+        input.now,
+      );
+      return { kind: "access-granted", email, memberName: selfMember.name };
     } catch (error) {
       if (store.isMemberLinkUniqueConflict(error)) {
-        return { kind: "access-granted", email, memberLinked: false };
+        return { kind: "access-granted", email, memberName: null };
       }
       throw error;
     }
@@ -218,20 +225,8 @@ export function createGroupSharingStore<
             });
           },
 
-          async linkMember(groupId, memberId, userId) {
-            const linked = await tx
-              .update(members)
-              .set({ userId })
-              .where(
-                and(
-                  eq(members.groupId, groupId),
-                  eq(members.id, memberId),
-                  or(isNull(members.userId), eq(members.userId, userId)),
-                ),
-              )
-              .returning({ id: members.id });
-            return linked.length === 1;
-          },
+          ensureSelfMember: (groupId, userId, preferredMemberId, now) =>
+            ensureSelfMember(tx, { groupId, userId, preferredMemberId, now, generateId }),
 
           async createOrRotateInvitation(input) {
             await tx

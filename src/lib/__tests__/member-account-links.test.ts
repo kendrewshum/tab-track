@@ -106,7 +106,7 @@ describe("buildAccountMemberLinkRows", () => {
     );
 
     expect(row.choices).toEqual([
-      { id: "", name: "No linked member" },
+      { id: "", name: "Not linked to a name" },
       { id: "offline-a", name: "Amy Offline" },
       { id: "current", name: "Current Member" },
       { id: "offline-z", name: "Zoe Offline" },
@@ -185,11 +185,11 @@ describe("buildAccountMemberLinkRows", () => {
 
     expect(firstResult[1].choices[0]).toEqual({
       id: "",
-      name: "No linked member",
+      name: "Not linked to a name",
     });
     expect(secondResult[0].choices[0]).toEqual({
       id: "",
-      name: "No linked member",
+      name: "Not linked to a name",
     });
   });
 
@@ -214,7 +214,7 @@ describe("buildAccountMemberLinkRows", () => {
         email: "owner@example.com",
         role: "owner",
         memberId: null,
-        choices: [{ id: "", name: "No linked member" }],
+        choices: [{ id: "", name: "Not linked to a name" }],
       },
     ]);
   });

@@ -178,7 +178,7 @@ describe("shareGroup", () => {
     ).resolves.toEqual({
       kind: "access-granted",
       email: "registered@example.com",
-      memberLinked: true,
+      memberName: "Open",
     });
     await expect(
       db.select().from(groupAccess).where(and(eq(groupAccess.groupId, "group-a"), eq(groupAccess.userId, "registered"))),
@@ -188,15 +188,44 @@ describe("shareGroup", () => {
     ).resolves.toEqual([{ userId: "registered" }]);
   });
 
-  it("reports no member link when granting a registered account access without a selected member", async () => {
+  it("adds a registered account under its own name when no member is selected", async () => {
     const db = await createTestDatabase();
     await seedDatabase(db);
 
     await expect(share(db, { email: "registered@example.com" })).resolves.toEqual({
       kind: "access-granted",
       email: "registered@example.com",
-      memberLinked: false,
+      memberName: "Registered",
     });
+    await expect(
+      db
+        .select({ groupId: members.groupId, name: members.name })
+        .from(members)
+        .where(eq(members.userId, "registered")),
+    ).resolves.toEqual([{ groupId: "group-a", name: "Registered" }]);
+  });
+
+  it("links the one unclaimed member named like the account when no member is selected", async () => {
+    const db = await createTestDatabase();
+    await seedDatabase(db);
+    await db.insert(members).values({
+      id: "member-registered-placeholder",
+      groupId: "group-a",
+      name: "REGISTERED",
+      userId: null,
+    });
+
+    await expect(share(db, { email: "registered@example.com" })).resolves.toEqual({
+      kind: "access-granted",
+      email: "registered@example.com",
+      memberName: "REGISTERED",
+    });
+    await expect(
+      db
+        .select({ id: members.id })
+        .from(members)
+        .where(eq(members.userId, "registered")),
+    ).resolves.toEqual([{ id: "member-registered-placeholder" }]);
   });
 
   it("normalizes a service email before finding and returning a registered account", async () => {
@@ -208,7 +237,7 @@ describe("shareGroup", () => {
     ).resolves.toEqual({
       kind: "access-granted",
       email: "friend@example.com",
-      memberLinked: false,
+      memberName: "Friend",
     });
     await expect(
       db
@@ -275,62 +304,59 @@ describe("shareGroup", () => {
     ).resolves.toEqual({
       kind: "access-granted",
       email: "registered@example.com",
-      memberLinked: true,
+      memberName: "Same",
     });
   });
 
-  it("commits access after production-classified member-link contention", async () => {
+  it("keeps an account's existing member instead of moving it to the selected one", async () => {
     const db = await createTestDatabase();
     await seedDatabase(db);
     await db
       .update(members)
       .set({ userId: "registered" })
       .where(eq(members.id, "member-same"));
-    const productionStore = createGroupSharingStore(db);
-    const seenErrors: unknown[] = [];
-    const store: GroupSharingStore = {
-      ...productionStore,
-      isMemberLinkUniqueConflict(error) {
-        seenErrors.push(error);
-        return productionStore.isMemberLinkUniqueConflict(error);
-      },
-    };
 
     await expect(
-      shareGroup(
-        store,
-        input({ email: "registered@example.com", memberId: "member-open" }),
-      ),
+      share(db, { email: "registered@example.com", memberId: "member-open" }),
     ).resolves.toEqual({
       kind: "access-granted",
       email: "registered@example.com",
-      memberLinked: false,
+      memberName: "Same",
     });
-    expect(seenErrors).toHaveLength(1);
-    expect(seenErrors[0]).toMatchObject({
-      code: expect.stringMatching(/^SQLITE_CONSTRAINT(?:_UNIQUE)?$/),
-      message: expect.stringMatching(
-        /^UNIQUE constraint failed: members\.group_id, members\.user_id$/,
-      ),
+    await expect(
+      db.select({ userId: members.userId }).from(members).where(eq(members.id, "member-open")),
+    ).resolves.toEqual([{ userId: null }]);
+  });
+
+  it("commits access without a member when linking hits the member-link constraint", async () => {
+    const db = await createTestDatabase();
+    await seedDatabase(db);
+    const productionStore = createGroupSharingStore(db);
+    const conflict = Object.assign(
+      new Error("UNIQUE constraint failed: members.group_id, members.user_id"),
+      { code: "SQLITE_CONSTRAINT_UNIQUE" },
+    );
+    const store: GroupSharingStore = {
+      ...productionStore,
+      transaction: (callback) =>
+        productionStore.transaction((tx) =>
+          callback({ ...tx, ensureSelfMember: async () => { throw conflict; } }),
+        ),
+    };
+
+    await expect(
+      shareGroup(store, input({ email: "registered@example.com", memberId: "member-open" })),
+    ).resolves.toEqual({
+      kind: "access-granted",
+      email: "registered@example.com",
+      memberName: null,
     });
-    expect(productionStore.isMemberLinkUniqueConflict(seenErrors[0])).toBe(true);
     await expect(
       db
         .select()
         .from(groupAccess)
-        .where(
-          and(
-            eq(groupAccess.groupId, "group-a"),
-            eq(groupAccess.userId, "registered"),
-          ),
-        ),
+        .where(and(eq(groupAccess.groupId, "group-a"), eq(groupAccess.userId, "registered"))),
     ).resolves.toHaveLength(1);
-    await expect(
-      db.select({ userId: members.userId }).from(members).where(eq(members.id, "member-same")),
-    ).resolves.toEqual([{ userId: "registered" }]);
-    await expect(
-      db.select({ userId: members.userId }).from(members).where(eq(members.id, "member-open")),
-    ).resolves.toEqual([{ userId: null }]);
   });
 
   it("does not classify member-link constraints with additional columns", async () => {
@@ -379,7 +405,7 @@ describe("shareGroup", () => {
       ...store,
       transaction: async (callback) => store.transaction(async (tx) => callback({
         ...tx,
-        linkMember: async () => { throw new Error("link exploded"); },
+        ensureSelfMember: async () => { throw new Error("link exploded"); },
       })),
     };
 

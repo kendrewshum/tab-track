@@ -188,7 +188,7 @@ describe("AccessManagementAction", () => {
       (element) =>
         element.props.id === "access-management-guidance" &&
         textContent(element.props.children) ===
-          "Remove app access for friend@example.com? Their ledger member and history will remain.",
+          "Remove app access for friend@example.com? Their name and history stay in the group.",
     );
     const confirmButton = elements.find(
       (element) =>

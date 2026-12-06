@@ -50,7 +50,7 @@ describe("setMemberAccountLinkAction", () => {
 
     await expect(
       setMemberAccountLinkAction("group-1", {}, formData)
-    ).resolves.toEqual({ error: "Choose a valid ledger member." });
+    ).resolves.toEqual({ error: "Choose a valid name." });
 
     expect(mocks.requireGroupOwner).toHaveBeenCalledWith("group-1");
     expect(mocks.setAccountMemberLink).not.toHaveBeenCalled();
@@ -78,7 +78,7 @@ describe("setMemberAccountLinkAction", () => {
     await expect(
       setMemberAccountLinkAction("group-1", {}, validFormData())
     ).resolves.toEqual({
-      error: "That ledger member is already linked to another account.",
+      error: "That name is already taken by another account.",
     });
   });
 
@@ -98,7 +98,7 @@ describe("setMemberAccountLinkAction", () => {
   test("revalidates the group and reports success", async () => {
     await expect(
       setMemberAccountLinkAction("group-1", {}, validFormData())
-    ).resolves.toEqual({ success: "Ledger member updated." });
+    ).resolves.toEqual({ success: "Name updated." });
 
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/groups/group-1");
   });

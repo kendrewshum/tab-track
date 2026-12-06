@@ -4,7 +4,8 @@ import { and, eq, isNull } from "drizzle-orm";
 export const dynamic = "force-dynamic";
 
 import { db } from "@/db";
-import { expenses, expenseSplits, groups, members } from "@/db/schema";
+import { expenses, expenseSplits, groups } from "@/db/schema";
+import { listGroupMembers } from "@/db/member-order";
 import { requireGroupAccess } from "@/lib/server/session";
 import { ExpenseForm } from "../../new/expense-form";
 
@@ -28,7 +29,7 @@ export default async function EditExpensePage({
       ),
     }),
     db.select().from(expenseSplits).where(eq(expenseSplits.expenseId, expenseId)),
-    db.select().from(members).where(eq(members.groupId, id)),
+    listGroupMembers(db, id),
   ]);
 
   if (!expense) notFound();

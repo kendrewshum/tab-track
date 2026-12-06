@@ -98,7 +98,7 @@ export function AccessManagementAction({
 
   const guidance =
     kind === "revoke"
-      ? `Remove app access for ${email}? Their ledger member and history will remain.`
+      ? `Remove app access for ${email}? Their name and history stay in the group.`
       : `Cancel the invitation for ${email}? The current link will stop working.`;
 
   return (

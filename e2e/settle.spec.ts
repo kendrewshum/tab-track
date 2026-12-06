@@ -177,7 +177,7 @@ test.describe("Settle up", () => {
 
     await page.goto(`/groups/${id}/settle`);
     await expect(
-      page.getByText("Payments remain in your history, but edited expenses reopened the current ledger.")
+      page.getByText("Payments remain in your history, but edited expenses changed the balances.")
     ).toBeVisible();
   });
 

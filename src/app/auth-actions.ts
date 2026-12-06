@@ -206,7 +206,7 @@ export async function inviteUserToGroupAction(
 
   const parsed = parseGroupInvitationForm(formData);
   if (!parsed.success) {
-    return { error: "Enter a valid email address and ledger member." };
+    return { error: "Enter a valid email address." };
   }
 
   const secret = process.env.AUTH_SECRET;
@@ -224,7 +224,7 @@ export async function inviteUserToGroupAction(
   });
 
   if (result.kind === "invalid-member") {
-    return { error: "Choose a valid ledger member." };
+    return { error: "Choose a valid name." };
   }
 
   if (result.kind === "already-shared") {
@@ -241,15 +241,11 @@ export async function inviteUserToGroupAction(
     };
   }
 
-  if (!result.memberLinked && parsed.data.memberId !== null) {
-    return {
-      success:
-        `Shared with ${result.email}. ` +
-        "Access was granted, but no ledger member was linked.",
-    };
-  }
-
-  return { success: `Shared with ${result.email}.` };
+  return {
+    success: result.memberName
+      ? `Shared with ${result.email}. They joined as ${result.memberName}.`
+      : `Shared with ${result.email}.`,
+  };
 }
 
 export async function setMemberAccountLinkAction(
@@ -261,7 +257,7 @@ export async function setMemberAccountLinkAction(
 
   const parsed = parseMemberAccountLinkForm(formData);
   if (!parsed.success) {
-    return { error: "Choose a valid ledger member." };
+    return { error: "Choose a valid name." };
   }
 
   const result = await setAccountMemberLink(createMemberAccountLinkStore(db), {
@@ -272,7 +268,7 @@ export async function setMemberAccountLinkAction(
   if (!result.success) {
     if (result.reason === "member-claimed") {
       return {
-        error: "That ledger member is already linked to another account.",
+        error: "That name is already taken by another account.",
       };
     }
 
@@ -280,7 +276,7 @@ export async function setMemberAccountLinkAction(
   }
 
   revalidatePath(`/groups/${groupId}`);
-  return { success: "Ledger member updated." };
+  return { success: "Name updated." };
 }
 
 export async function revokeGroupAccessAction(

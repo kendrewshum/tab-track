@@ -35,7 +35,7 @@ function accountAccessRow(page: Page, email: string) {
     .locator("xpath=following-sibling::div[1]")
     .locator(":scope > div")
     .filter({ has: page.getByText(email, { exact: true }) })
-    .filter({ has: page.getByLabel("Ledger member") });
+    .filter({ has: page.getByLabel("Appears as") });
 }
 
 function pendingInvitationRow(page: Page, email: string) {
@@ -145,12 +145,14 @@ async function createNamedGroup(
   for (let index = 0; index < memberNames.length; index += 1) {
     if (index >= 2) {
       await page
-        .getByRole("button", { name: /Add another member/i })
+        .getByRole("button", { name: /Add another person/i })
         .click();
     }
-    await page
-      .getByPlaceholder(`Member ${index + 1}`)
-      .fill(memberNames[index]);
+    const input =
+      index === 0
+        ? page.getByLabel("Your name in this group")
+        : page.getByPlaceholder(`Friend ${index}`);
+    await input.fill(memberNames[index]);
   }
 
   await page.getByRole("button", { name: "Create Group" }).click();
@@ -260,8 +262,8 @@ test.describe("Group management", () => {
     await signUpAndLogin(page);
     await page.goto("/groups/new");
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("Weekend Cabin");
-    await page.getByPlaceholder("Member 1").fill("Alice");
-    await page.getByPlaceholder("Member 2").fill("Bob");
+    await page.getByLabel("Your name in this group").fill("Alice");
+    await page.getByPlaceholder("Friend 1").fill("Bob");
 
     await page.getByRole("button", { name: "Create Group" }).click();
 
@@ -270,12 +272,32 @@ test.describe("Group management", () => {
     await expect(page.getByText("2 members")).toBeVisible();
   });
 
+  test("the creator joins under their account name and may start alone", async ({ page }) => {
+    const account = await signUpAndLogin(page);
+    await page.goto("/groups/new");
+    await expect(page.getByLabel("Your name in this group")).toHaveValue(account.displayName);
+    await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("Solo Start");
+    // Typing your own name again under "Who else?" must not add a second you.
+    await page.getByPlaceholder("Friend 1").fill(` ${account.displayName.toUpperCase()} `);
+
+    await page.getByRole("button", { name: "Create Group" }).click();
+
+    await expect(page).toHaveURL(/\/groups\/[^/]+$/);
+    await expect(page.getByText("1 member ·")).toBeVisible();
+    const youBadge = page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "Balances" }) })
+      .getByText("you", { exact: true });
+    await expect(youBadge.locator("xpath=..")).toContainText(account.displayName);
+    await expect(page.getByRole("heading", { name: "Which one is you?" })).toHaveCount(0);
+  });
+
   test("double-clicking Create Group only creates one group", async ({ page }) => {
     await signUpAndLogin(page);
     await page.goto("/groups/new");
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("One Cabin");
-    await page.getByPlaceholder("Member 1").fill("Alice");
-    await page.getByPlaceholder("Member 2").fill("Bob");
+    await page.getByLabel("Your name in this group").fill("Alice");
+    await page.getByPlaceholder("Friend 1").fill("Bob");
 
     const submit = page.getByRole("button", { name: "Create Group" });
     await submit.dblclick();
@@ -291,8 +313,8 @@ test.describe("Group management", () => {
     await signUpAndLogin(page);
     await page.goto("/groups/new");
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("Pending Cabin");
-    await page.getByPlaceholder("Member 1").fill("Alice");
-    await page.getByPlaceholder("Member 2").fill("Bob");
+    await page.getByLabel("Your name in this group").fill("Alice");
+    await page.getByPlaceholder("Friend 1").fill("Bob");
 
     let releaseSubmit: () => void;
     const submitBlocked = new Promise<void>((resolve) => {
@@ -339,15 +361,15 @@ test.describe("Group management", () => {
 
     await page.goto("/groups/new");
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("First Cabin");
-    await page.getByPlaceholder("Member 1").fill("Alice");
-    await page.getByPlaceholder("Member 2").fill("Bob");
+    await page.getByLabel("Your name in this group").fill("Alice");
+    await page.getByPlaceholder("Friend 1").fill("Bob");
     await page.getByRole("button", { name: "Create Group" }).click();
     await expect(page).toHaveURL(/\/groups\/[^/]+$/);
 
     await page.goto("/groups/new");
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("Second Cabin");
-    await page.getByPlaceholder("Member 1").fill("Alice");
-    await page.getByPlaceholder("Member 2").fill("Bob");
+    await page.getByLabel("Your name in this group").fill("Alice");
+    await page.getByPlaceholder("Friend 1").fill("Bob");
     await page.getByRole("button", { name: "Create Group" }).click();
     await expect(page).toHaveURL(/\/groups\/[^/]+$/);
 
@@ -364,8 +386,8 @@ test.describe("Group management", () => {
     await page.goto("/groups/new");
     const firstToken = await page.locator('input[name="_submissionToken"]').inputValue();
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("Back Cabin");
-    await page.getByPlaceholder("Member 1").fill("Alice");
-    await page.getByPlaceholder("Member 2").fill("Bob");
+    await page.getByLabel("Your name in this group").fill("Alice");
+    await page.getByPlaceholder("Friend 1").fill("Bob");
 
     await page.goto("/");
     await expect(page).toHaveURL("/");
@@ -378,8 +400,8 @@ test.describe("Group management", () => {
     }, firstToken);
 
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("Back Cabin");
-    await page.getByPlaceholder("Member 1").fill("Alice");
-    await page.getByPlaceholder("Member 2").fill("Bob");
+    await page.getByLabel("Your name in this group").fill("Alice");
+    await page.getByPlaceholder("Friend 1").fill("Bob");
     await page.getByRole("button", { name: "Create Group" }).click();
     await expect(page).toHaveURL(/\/groups\/[^/]+$/);
 
@@ -397,39 +419,36 @@ test.describe("Group management", () => {
     await expect(groupCard).toContainText("2 members");
   });
 
-  test("home shows where you stand once your account is linked to a member", async ({
+  test("home shows where you stand as soon as you create a group, with no linking", async ({
     page,
   }) => {
-    const account = await signUpAndLogin(page);
+    await signUpAndLogin(page);
     await page.goto("/groups/new");
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("Porto Weekend");
-    await page.getByPlaceholder("Member 1").fill("Maria");
-    await page.getByPlaceholder("Member 2").fill("Carlos");
+    await page.getByLabel("Your name in this group").fill("Maria");
+    await page.getByPlaceholder("Friend 1").fill("Carlos");
     await page.getByRole("button", { name: "Create Group" }).click();
     await page.waitForURL((url) => extractCreatedGroupId(url.toString()) !== null);
     const groupId = extractCreatedGroupId(page.url())!;
 
-    await fillExpenseBase(page, groupId, { description: "Dinner", amount: "40", paidBy: "Maria" });
-    await page.getByRole("button", { name: "Add Expense" }).click();
-    await expect(page).toHaveURL(`/groups/${groupId}`);
-
-    // Not linked to a member yet: no overall balance, no per-group amount.
-    await page.goto("/");
-    const overall = page.getByRole("region", { name: "Overall balance" });
-    const groupRow = page.locator(`a[href='/groups/${groupId}']`);
-    await expect(overall).toHaveCount(0);
-    await expect(groupRow).not.toContainText("you're owed");
-
-    await page.goto(`/groups/${groupId}`);
-    const ownRow = accountAccessRow(page, account.email);
-    await ownRow.getByLabel("Ledger member").selectOption({ label: "Maria" });
-    await expect(ownRow.getByLabel("Ledger member")).toHaveValue(/.+/);
-
     const balancesSection = page
       .locator("section")
       .filter({ has: page.getByRole("heading", { name: "Balances" }) });
-    await expect(balancesSection.getByText("you", { exact: true })).toBeVisible();
+    const youBadge = balancesSection.getByText("you", { exact: true });
+    await expect(youBadge).toHaveCount(1);
+    await expect(youBadge.locator("xpath=..")).toContainText("Maria");
+    await expect(page.getByRole("heading", { name: "Which one is you?" })).toHaveCount(0);
 
+    // The payer defaults to the creator's own member.
+    await fillExpenseBase(page, groupId, { description: "Dinner", amount: "40" });
+    await expect(page.getByRole("combobox", { name: /Paid by/i })).toHaveValue(
+      await page.getByRole("option", { name: "Maria" }).getAttribute("value") ?? "",
+    );
+    await page.getByRole("button", { name: "Add Expense" }).click();
+    await expect(page).toHaveURL(`/groups/${groupId}`);
+
+    const overall = page.getByRole("region", { name: "Overall balance" });
+    const groupRow = page.locator(`a[href='/groups/${groupId}']`);
     await page.goto("/");
     await expect(overall).toContainText("Across your groups you're owed");
     await expect(overall).toContainText("$20.00");
@@ -543,13 +562,13 @@ test.describe("Group management", () => {
     await signUpAndLogin(page);
     await page.goto("/groups/new");
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("Big Group");
-    await page.getByPlaceholder("Member 1").fill("Alice");
-    await page.getByPlaceholder("Member 2").fill("Bob");
+    await page.getByLabel("Your name in this group").fill("Alice");
+    await page.getByPlaceholder("Friend 1").fill("Bob");
 
-    await page.getByRole("button", { name: /Add another member/i }).click();
-    await page.getByPlaceholder("Member 3").fill("Carol");
-    await page.getByRole("button", { name: /Add another member/i }).click();
-    await page.getByPlaceholder("Member 4").fill("Dave");
+    await page.getByRole("button", { name: /Add another person/i }).click();
+    await page.getByPlaceholder("Friend 2").fill("Carol");
+    await page.getByRole("button", { name: /Add another person/i }).click();
+    await page.getByPlaceholder("Friend 3").fill("Dave");
 
     await page.getByRole("button", { name: "Create Group" }).click();
     await expect(page).toHaveURL(/\/groups\/[^/]+$/);
@@ -563,8 +582,8 @@ test.describe("Group management", () => {
     const owner = await signUpAndLogin(page);
     await page.goto("/groups/new");
     await page.getByPlaceholder("e.g. Tokyo Trip, Apartment").fill("Shared Cabin");
-    await page.getByPlaceholder("Member 1").fill("Alice");
-    await page.getByPlaceholder("Member 2").fill("Bob");
+    await page.getByLabel("Your name in this group").fill("Alice");
+    await page.getByPlaceholder("Friend 1").fill("Bob");
     await page.getByRole("button", { name: "Create Group" }).click();
 
     await expect(page).toHaveURL(/\/groups\/[^/]+$/);
@@ -609,8 +628,8 @@ test.describe("Group management", () => {
       await ownerPage
         .getByPlaceholder("e.g. Tokyo Trip, Apartment")
         .fill(`Linked Cabin ${suffix}`);
-      await ownerPage.getByPlaceholder("Member 1").fill("Alice");
-      await ownerPage.getByPlaceholder("Member 2").fill("Bob");
+      await ownerPage.getByLabel("Your name in this group").fill("Alice");
+      await ownerPage.getByPlaceholder("Friend 1").fill("Bob");
       await ownerPage.getByRole("button", { name: "Create Group" }).click();
       await ownerPage.waitForURL((url) => extractCreatedGroupId(url.toString()) !== null);
       const groupPath = new URL(ownerPage.url()).pathname;
@@ -625,10 +644,16 @@ test.describe("Group management", () => {
       const ownerRow = accountAccessRow(ownerPage, owner.email);
       const memberRow = accountAccessRow(ownerPage, member.email);
 
+      // Nobody has to link anything: the creator is Alice, and the shared
+      // account joined under its own name.
       await expect(ownerRow.getByText("Owner", { exact: true })).toBeVisible();
-      await expect(ownerRow.getByLabel("Ledger member")).toHaveValue("");
+      await expect(
+        ownerRow.getByLabel("Appears as").locator("option:checked"),
+      ).toHaveText("Alice");
       await expect(memberRow.getByText("Member", { exact: true })).toBeVisible();
-      await expect(memberRow.getByLabel("Ledger member")).toHaveValue("");
+      await expect(
+        memberRow.getByLabel("Appears as").locator("option:checked"),
+      ).toHaveText(member.displayName);
 
       let releaseSubmit!: () => void;
       const submitBlocked = new Promise<void>((resolve) => {
@@ -649,76 +674,76 @@ test.describe("Group management", () => {
       });
 
       const memberSave = memberRow.locator('button[type="submit"]');
-      const pendingSave = memberRow.getByLabel("Ledger member").selectOption({ label: "Bob" });
+      const pendingSave = memberRow.getByLabel("Appears as").selectOption({ label: "Bob" });
       await expect.poll(() => sawSubmitRequest).toBe(true);
       await expect(memberSave).toHaveText("Saving...");
       await expect(memberSave).toBeDisabled();
-      await expect(memberRow.getByLabel("Ledger member")).toBeDisabled();
+      await expect(memberRow.getByLabel("Appears as")).toBeDisabled();
       releaseSubmit();
       await pendingSave;
       await ownerPage.unroute("**/*");
 
-      await expect(memberRow.getByRole("status")).toHaveText("Ledger member updated.");
+      await expect(memberRow.getByRole("status")).toHaveText("Name updated.");
       await ownerPage.reload();
-      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Ledger member")).toHaveValue(
+      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
         await accountAccessRow(ownerPage, member.email)
           .getByRole("option", { name: "Bob" })
           .getAttribute("value")
       );
 
       await accountAccessRow(ownerPage, member.email)
-        .getByLabel("Ledger member")
-        .selectOption({ label: "Alice" });
+        .getByLabel("Appears as")
+        .selectOption({ label: member.displayName });
       await expect(accountAccessRow(ownerPage, member.email).getByRole("status")).toHaveText(
-        "Ledger member updated."
+        "Name updated."
       );
       await ownerPage.reload();
-      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Ledger member")).toHaveValue(
+      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
         await accountAccessRow(ownerPage, member.email)
-          .getByRole("option", { name: "Alice" })
+          .getByRole("option", { name: member.displayName })
           .getAttribute("value")
       );
       await expect(membersSection.getByText("Alice", { exact: true })).toBeVisible();
       await expect(membersSection.getByText("Bob", { exact: true })).toBeVisible();
 
       await accountAccessRow(ownerPage, member.email)
-        .getByLabel("Ledger member")
-        .selectOption({ label: "No linked member" });
+        .getByLabel("Appears as")
+        .selectOption({ label: "Not linked to a name" });
       await expect(accountAccessRow(ownerPage, member.email).getByRole("status")).toHaveText(
-        "Ledger member updated."
+        "Name updated."
       );
       await ownerPage.reload();
-      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Ledger member")).toHaveValue(
+      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
         ""
       );
       await expect(membersSection.getByText("Alice", { exact: true })).toBeVisible();
       await expect(membersSection.getByText("Bob", { exact: true })).toBeVisible();
 
       await accountAccessRow(ownerPage, owner.email)
-        .getByLabel("Ledger member")
-        .selectOption({ label: "Alice" });
+        .getByLabel("Appears as")
+        .selectOption({ label: "Bob" });
       await expect(accountAccessRow(ownerPage, owner.email).getByRole("status")).toHaveText(
-        "Ledger member updated."
+        "Name updated."
       );
       await accountAccessRow(ownerPage, owner.email)
-        .getByLabel("Ledger member")
-        .selectOption({ label: "No linked member" });
+        .getByLabel("Appears as")
+        .selectOption({ label: "Not linked to a name" });
       await expect(accountAccessRow(ownerPage, owner.email).getByRole("status")).toHaveText(
-        "Ledger member updated."
+        "Name updated."
       );
 
       await memberPage.goto(groupPath);
       await expect(memberPage.getByRole("heading", { name: `Linked Cabin ${suffix}` })).toBeVisible();
       await expect(memberPage.getByRole("heading", { name: "App Access" })).toHaveCount(0);
-      await expect(memberPage.getByLabel("Ledger member")).toHaveCount(0);
+      await expect(memberPage.getByLabel("Appears as")).toHaveCount(0);
       await expect(memberPage.getByText(owner.email, { exact: true })).toHaveCount(0);
       await expect(memberPage.getByText(member.email, { exact: true })).toHaveCount(0);
-      await expect(memberPage.getByText("No linked member", { exact: true })).toHaveCount(0);
+      await expect(memberPage.getByText("Not linked to a name", { exact: true })).toHaveCount(0);
 
       await ownerPage.goto(groupPath);
       const craftedOwnerRow = accountAccessRow(ownerPage, owner.email);
       const craftedRequest = await captureAbortedPost(ownerPage, groupPath, () =>
-        craftedOwnerRow.getByLabel("Ledger member").selectOption({ label: "Bob" })
+        craftedOwnerRow.getByLabel("Appears as").selectOption({ label: "Bob" })
       );
       const response = await replayWithMemberSession(memberContext, craftedRequest);
 
@@ -727,10 +752,10 @@ test.describe("Group management", () => {
       expect(await response.text()).not.toContain(member.email);
 
       await ownerPage.goto(groupPath);
-      await expect(accountAccessRow(ownerPage, owner.email).getByLabel("Ledger member")).toHaveValue(
+      await expect(accountAccessRow(ownerPage, owner.email).getByLabel("Appears as")).toHaveValue(
         ""
       );
-      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Ledger member")).toHaveValue(
+      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
         ""
       );
       await expect(membersSection.getByText("Alice", { exact: true })).toBeVisible();
@@ -739,6 +764,57 @@ test.describe("Group management", () => {
       await ownerContext.close();
       await memberContext.close();
     }
+  });
+
+  test("an account without a member picks itself from the group page", async ({ page }) => {
+    const account = await signUpAndLogin(page);
+    const { groupPath } = await createNamedGroup(page, `Claim Cabin ${Date.now()}`, [
+      "Alice",
+      "Bob",
+    ]);
+    const claimCard = page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "Which one is you?" }) });
+    const youBadge = page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "Balances" }) })
+      .getByText("you", { exact: true });
+    const unlinkSelf = async () => {
+      await accountAccessRow(page, account.email)
+        .getByLabel("Appears as")
+        .selectOption({ label: "Not linked to a name" });
+      await expect(accountAccessRow(page, account.email).getByRole("status")).toHaveText(
+        "Name updated.",
+      );
+      await page.reload();
+    };
+
+    // Promise Bob to someone who hasn't joined yet.
+    await page.getByLabel("Email").fill(`reserved-${Date.now()}@example.com`);
+    await page.getByLabel("Joins as").selectOption({ label: "Bob" });
+    await page.getByRole("button", { name: "Share Group" }).click();
+    await expect(page.getByRole("textbox", { name: "Invitation link" })).toBeVisible();
+
+    // Simulate an account that predates automatic linking.
+    await expect(claimCard).toHaveCount(0);
+    await unlinkSelf();
+    await expect(claimCard).toBeVisible();
+    await expect(youBadge).toHaveCount(0);
+    await expect(claimCard.getByRole("radio", { name: "Bob" })).toHaveCount(0);
+
+    await claimCard.getByRole("radio", { name: "Alice" }).check();
+    await claimCard.getByRole("button", { name: "That's me" }).click();
+    await expect(page).toHaveURL(groupPath);
+    await expect(claimCard).toHaveCount(0);
+    await expect(youBadge.locator("xpath=..")).toContainText("Alice");
+
+    await unlinkSelf();
+    await claimCard.getByRole("radio", { name: /I'm not listed/ }).check();
+    await expect(claimCard).toContainText(`Add me as ${account.displayName}`);
+    await claimCard.getByRole("button", { name: "That's me" }).click();
+    await expect(claimCard).toHaveCount(0);
+    await expect(page.getByText("3 members")).toBeVisible();
+    await expect(youBadge.locator("xpath=..")).toContainText(account.displayName);
   });
 
   test("owner can remove access without changing the linked ledger and re-share it", async ({
@@ -794,7 +870,7 @@ test.describe("Group management", () => {
 
       await ownerPage.getByLabel("Email").fill(target.email);
       await ownerPage
-        .getByLabel("Ledger member (optional)")
+        .getByLabel("Joins as")
         .selectOption({ label: "Bob" });
       await ownerPage.getByRole("button", { name: "Share Group" }).click();
       await expect(
@@ -848,7 +924,7 @@ test.describe("Group management", () => {
       await expect(
         ownerRow.getByRole("button", { name: "Remove access" }),
       ).toHaveCount(0);
-      await expect(targetRow.getByLabel("Ledger member")).toHaveValue(
+      await expect(targetRow.getByLabel("Appears as")).toHaveValue(
         targetMemberId!,
       );
       await expect(
@@ -864,7 +940,7 @@ test.describe("Group management", () => {
       });
       await expectFocusedConfirmation(
         targetConfirm,
-        `Remove app access for ${target.email}? Their ledger member and history will remain.`,
+        `Remove app access for ${target.email}? Their name and history stay in the group.`,
       );
       await expect(
         peerRow.getByRole("button", { name: "Remove access" }),
@@ -896,7 +972,7 @@ test.describe("Group management", () => {
       await expect(targetConfirmationForm.getByRole("alert")).toHaveText(
         "The group owner cannot be removed.",
       );
-      await expect(targetRow.getByLabel("Ledger member")).toHaveValue(
+      await expect(targetRow.getByLabel("Appears as")).toHaveValue(
         targetMemberId!,
       );
       await expect(
@@ -913,7 +989,7 @@ test.describe("Group management", () => {
       });
       await expectFocusedConfirmation(
         targetConfirm,
-        `Remove app access for ${target.email}? Their ledger member and history will remain.`,
+        `Remove app access for ${target.email}? Their name and history stay in the group.`,
       );
       await expect(targetRow.getByRole("alert")).toHaveCount(0);
 
@@ -1027,7 +1103,7 @@ test.describe("Group management", () => {
       ).getByRole("button", { name: "Confirm remove" });
       await expectFocusedConfirmation(
         peerConfirm,
-        `Remove app access for ${peer.email}? Their ledger member and history will remain.`,
+        `Remove app access for ${peer.email}? Their name and history stay in the group.`,
       );
       await peerConfirm.click();
 
@@ -1048,7 +1124,7 @@ test.describe("Group management", () => {
       await expect(
         ownerRow.getByRole("button", { name: "Remove access" }),
       ).toHaveCount(0);
-      await expect(ownerRow.getByLabel("Ledger member")).not.toBeFocused();
+      await expect(ownerRow.getByLabel("Appears as")).not.toBeFocused();
 
       const revokedResponse = await targetPage.goto(groupPath);
       expect(revokedResponse?.status()).toBe(404);
@@ -1065,7 +1141,7 @@ test.describe("Group management", () => {
       await expectLedgerEvidence(ownerPage, expenseDescription);
       await expect(
         ownerPage
-          .getByLabel("Ledger member (optional)")
+          .getByLabel("Joins as")
           .getByRole("option", { name: "Bob" }),
       ).toHaveCount(0);
 
@@ -1080,7 +1156,7 @@ test.describe("Group management", () => {
         }),
       ).toHaveCount(0);
       const restoredTargetRow = accountAccessRow(ownerPage, target.email);
-      await expect(restoredTargetRow.getByLabel("Ledger member")).toHaveValue(
+      await expect(restoredTargetRow.getByLabel("Appears as")).toHaveValue(
         targetMemberId!,
       );
       await expect(accountAccessRow(ownerPage, peer.email)).toHaveCount(0);
@@ -1139,7 +1215,7 @@ test.describe("Group management", () => {
 
       await ownerPage.getByLabel("Email").fill(cancelledEmail);
       await ownerPage
-        .getByLabel("Ledger member (optional)")
+        .getByLabel("Joins as")
         .selectOption({ label: "Guest" });
       await ownerPage.getByRole("button", { name: "Share Group" }).click();
       await expect(
@@ -1152,8 +1228,8 @@ test.describe("Group management", () => {
 
       await ownerPage.getByLabel("Email").fill(unrelatedEmail);
       await ownerPage
-        .getByLabel("Ledger member (optional)")
-        .selectOption({ label: "No linked member" });
+        .getByLabel("Joins as")
+        .selectOption({ label: "A new member using their name" });
       await ownerPage.getByRole("button", { name: "Share Group" }).click();
       await expect(
         ownerPage.getByText(`Invitation created for ${unrelatedEmail}.`),
@@ -1182,7 +1258,7 @@ test.describe("Group management", () => {
       const cancelledRow = pendingInvitationRow(ownerPage, cancelledEmail);
       const unrelatedRow = pendingInvitationRow(ownerPage, unrelatedEmail);
       await expect(cancelledRow).toBeVisible();
-      await expect(cancelledRow).toContainText("Ledger member: Guest");
+      await expect(cancelledRow).toContainText("Joins as: Guest");
       await expect(unrelatedRow).toBeVisible();
 
       const cancelTrigger = cancelledRow.getByRole("button", {
