@@ -45,7 +45,7 @@ export function buildAccountMemberLinkRows(
       ...accessRow,
       memberId: currentMember?.id ?? null,
       choices: [
-        { id: "", name: "No linked member" },
+        { id: "", name: "Not linked to a name" },
         ...availableMembers.map(({ id, name }) => ({ id, name })),
       ],
     };

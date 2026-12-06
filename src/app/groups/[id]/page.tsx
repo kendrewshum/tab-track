@@ -557,9 +557,7 @@ export default async function GroupPage({
           <AccessManagementStatus message={accessManagementStatus ?? null} />
           <div className="bg-white border border-slate-200 rounded-xl p-4">
             <p className="text-sm text-slate-500 mb-3">
-              Registered accounts get access right away. Everyone else gets an invitation
-              link to create an account. Either way they join under their own name, or as the
-              member you pick.
+              Share by email. People without an account get an invite link.
             </p>
             <InviteUserForm groupId={id} choices={inviteMemberChoices} />
             <div className="mt-4 border-t border-slate-100 pt-4">

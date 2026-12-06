@@ -211,7 +211,7 @@ describe("inviteUserToGroupAction", () => {
     await expect(
       inviteUserToGroupAction("group-1", {}, invitationForm("not-an-email")),
     ).resolves.toEqual({
-      error: "Enter a valid email address and ledger member.",
+      error: "Enter a valid email address.",
     });
 
     expect(mocks.requireGroupOwner).toHaveBeenCalledWith("group-1");
@@ -273,7 +273,7 @@ describe("inviteUserToGroupAction", () => {
         {},
         invitationForm("friend@example.com", "member-1"),
       ),
-    ).resolves.toEqual({ error: "Choose a valid ledger member." });
+    ).resolves.toEqual({ error: "Choose a valid name." });
 
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
@@ -873,7 +873,7 @@ describe("InviteUserForm", () => {
     vi.unstubAllGlobals();
   });
 
-  test("defaults to a new member and offers the unlinked ledger members", () => {
+  test("defaults to a new member and offers the unlinked members", () => {
     const tree = InviteUserForm({
       groupId: "group-1",
       choices: [

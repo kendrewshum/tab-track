@@ -14,7 +14,7 @@ function accountAccessRow(page: Page, email: string) {
     .locator("xpath=following-sibling::div[1]")
     .locator(":scope > div")
     .filter({ has: page.getByText(email, { exact: true }) })
-    .filter({ has: page.getByLabel("Ledger member") });
+    .filter({ has: page.getByLabel("Appears as") });
 }
 
 function pendingInvitationRow(page: Page, email: string) {
@@ -187,7 +187,7 @@ test.describe("Authentication and legacy group access", () => {
       ).toHaveCount(0);
       await expect(pendingInvitationRow(ownerPage, guest.email)).toHaveCount(0);
       const guestAccountRow = accountAccessRow(ownerPage, guest.email);
-      await expect(guestAccountRow.getByLabel("Ledger member")).toHaveValue(
+      await expect(guestAccountRow.getByLabel("Appears as")).toHaveValue(
         await guestAccountRow
           .getByRole("option", { name: "Guest" })
           .getAttribute("value"),
@@ -219,7 +219,7 @@ test.describe("Authentication and legacy group access", () => {
 test.describe("Pending group invitations", () => {
   test.describe.configure({ timeout: 60_000 });
 
-  test("an unregistered recipient creates the invited account and joins the linked ledger member", async ({
+  test("an unregistered recipient creates the invited account and joins as the chosen member", async ({
     browser,
     browserName,
   }) => {
@@ -322,7 +322,7 @@ test.describe("Pending group invitations", () => {
       await expect(
         recipientAccountRow.getByText(recipientEmail, { exact: true }),
       ).toBeVisible();
-      await expect(recipientAccountRow.getByLabel("Ledger member")).toHaveValue(
+      await expect(recipientAccountRow.getByLabel("Appears as")).toHaveValue(
         await recipientAccountRow
           .getByRole("option", { name: "Guest" })
           .getAttribute("value"),
@@ -395,7 +395,7 @@ test.describe("Pending group invitations", () => {
       await ownerPage.reload();
       await expect(
         accountAccessRow(ownerPage, recipientEmail)
-          .getByLabel("Ledger member")
+          .getByLabel("Appears as")
           .locator("option:checked"),
       ).toHaveText(recipientName);
     } finally {
@@ -582,7 +582,7 @@ test.describe("Pending group invitations", () => {
       ).toBeVisible();
       // No member was chosen, so the account joined under its own name.
       await expect(
-        targetAccountRow.getByLabel("Ledger member").locator("option:checked"),
+        targetAccountRow.getByLabel("Appears as").locator("option:checked"),
       ).toHaveText(`Invited Account ${suffix}`);
       await expect(appAccessSection(ownerPage)).not.toContainText(invitationPath);
     } finally {

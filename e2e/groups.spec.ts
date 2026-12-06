@@ -35,7 +35,7 @@ function accountAccessRow(page: Page, email: string) {
     .locator("xpath=following-sibling::div[1]")
     .locator(":scope > div")
     .filter({ has: page.getByText(email, { exact: true }) })
-    .filter({ has: page.getByLabel("Ledger member") });
+    .filter({ has: page.getByLabel("Appears as") });
 }
 
 function pendingInvitationRow(page: Page, email: string) {
@@ -648,11 +648,11 @@ test.describe("Group management", () => {
       // account joined under its own name.
       await expect(ownerRow.getByText("Owner", { exact: true })).toBeVisible();
       await expect(
-        ownerRow.getByLabel("Ledger member").locator("option:checked"),
+        ownerRow.getByLabel("Appears as").locator("option:checked"),
       ).toHaveText("Alice");
       await expect(memberRow.getByText("Member", { exact: true })).toBeVisible();
       await expect(
-        memberRow.getByLabel("Ledger member").locator("option:checked"),
+        memberRow.getByLabel("Appears as").locator("option:checked"),
       ).toHaveText(member.displayName);
 
       let releaseSubmit!: () => void;
@@ -674,31 +674,31 @@ test.describe("Group management", () => {
       });
 
       const memberSave = memberRow.locator('button[type="submit"]');
-      const pendingSave = memberRow.getByLabel("Ledger member").selectOption({ label: "Bob" });
+      const pendingSave = memberRow.getByLabel("Appears as").selectOption({ label: "Bob" });
       await expect.poll(() => sawSubmitRequest).toBe(true);
       await expect(memberSave).toHaveText("Saving...");
       await expect(memberSave).toBeDisabled();
-      await expect(memberRow.getByLabel("Ledger member")).toBeDisabled();
+      await expect(memberRow.getByLabel("Appears as")).toBeDisabled();
       releaseSubmit();
       await pendingSave;
       await ownerPage.unroute("**/*");
 
-      await expect(memberRow.getByRole("status")).toHaveText("Ledger member updated.");
+      await expect(memberRow.getByRole("status")).toHaveText("Name updated.");
       await ownerPage.reload();
-      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Ledger member")).toHaveValue(
+      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
         await accountAccessRow(ownerPage, member.email)
           .getByRole("option", { name: "Bob" })
           .getAttribute("value")
       );
 
       await accountAccessRow(ownerPage, member.email)
-        .getByLabel("Ledger member")
+        .getByLabel("Appears as")
         .selectOption({ label: member.displayName });
       await expect(accountAccessRow(ownerPage, member.email).getByRole("status")).toHaveText(
-        "Ledger member updated."
+        "Name updated."
       );
       await ownerPage.reload();
-      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Ledger member")).toHaveValue(
+      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
         await accountAccessRow(ownerPage, member.email)
           .getByRole("option", { name: member.displayName })
           .getAttribute("value")
@@ -707,43 +707,43 @@ test.describe("Group management", () => {
       await expect(membersSection.getByText("Bob", { exact: true })).toBeVisible();
 
       await accountAccessRow(ownerPage, member.email)
-        .getByLabel("Ledger member")
-        .selectOption({ label: "No linked member" });
+        .getByLabel("Appears as")
+        .selectOption({ label: "Not linked to a name" });
       await expect(accountAccessRow(ownerPage, member.email).getByRole("status")).toHaveText(
-        "Ledger member updated."
+        "Name updated."
       );
       await ownerPage.reload();
-      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Ledger member")).toHaveValue(
+      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
         ""
       );
       await expect(membersSection.getByText("Alice", { exact: true })).toBeVisible();
       await expect(membersSection.getByText("Bob", { exact: true })).toBeVisible();
 
       await accountAccessRow(ownerPage, owner.email)
-        .getByLabel("Ledger member")
+        .getByLabel("Appears as")
         .selectOption({ label: "Bob" });
       await expect(accountAccessRow(ownerPage, owner.email).getByRole("status")).toHaveText(
-        "Ledger member updated."
+        "Name updated."
       );
       await accountAccessRow(ownerPage, owner.email)
-        .getByLabel("Ledger member")
-        .selectOption({ label: "No linked member" });
+        .getByLabel("Appears as")
+        .selectOption({ label: "Not linked to a name" });
       await expect(accountAccessRow(ownerPage, owner.email).getByRole("status")).toHaveText(
-        "Ledger member updated."
+        "Name updated."
       );
 
       await memberPage.goto(groupPath);
       await expect(memberPage.getByRole("heading", { name: `Linked Cabin ${suffix}` })).toBeVisible();
       await expect(memberPage.getByRole("heading", { name: "App Access" })).toHaveCount(0);
-      await expect(memberPage.getByLabel("Ledger member")).toHaveCount(0);
+      await expect(memberPage.getByLabel("Appears as")).toHaveCount(0);
       await expect(memberPage.getByText(owner.email, { exact: true })).toHaveCount(0);
       await expect(memberPage.getByText(member.email, { exact: true })).toHaveCount(0);
-      await expect(memberPage.getByText("No linked member", { exact: true })).toHaveCount(0);
+      await expect(memberPage.getByText("Not linked to a name", { exact: true })).toHaveCount(0);
 
       await ownerPage.goto(groupPath);
       const craftedOwnerRow = accountAccessRow(ownerPage, owner.email);
       const craftedRequest = await captureAbortedPost(ownerPage, groupPath, () =>
-        craftedOwnerRow.getByLabel("Ledger member").selectOption({ label: "Bob" })
+        craftedOwnerRow.getByLabel("Appears as").selectOption({ label: "Bob" })
       );
       const response = await replayWithMemberSession(memberContext, craftedRequest);
 
@@ -752,10 +752,10 @@ test.describe("Group management", () => {
       expect(await response.text()).not.toContain(member.email);
 
       await ownerPage.goto(groupPath);
-      await expect(accountAccessRow(ownerPage, owner.email).getByLabel("Ledger member")).toHaveValue(
+      await expect(accountAccessRow(ownerPage, owner.email).getByLabel("Appears as")).toHaveValue(
         ""
       );
-      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Ledger member")).toHaveValue(
+      await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
         ""
       );
       await expect(membersSection.getByText("Alice", { exact: true })).toBeVisible();
@@ -781,10 +781,10 @@ test.describe("Group management", () => {
       .getByText("you", { exact: true });
     const unlinkSelf = async () => {
       await accountAccessRow(page, account.email)
-        .getByLabel("Ledger member")
-        .selectOption({ label: "No linked member" });
+        .getByLabel("Appears as")
+        .selectOption({ label: "Not linked to a name" });
       await expect(accountAccessRow(page, account.email).getByRole("status")).toHaveText(
-        "Ledger member updated.",
+        "Name updated.",
       );
       await page.reload();
     };
@@ -924,7 +924,7 @@ test.describe("Group management", () => {
       await expect(
         ownerRow.getByRole("button", { name: "Remove access" }),
       ).toHaveCount(0);
-      await expect(targetRow.getByLabel("Ledger member")).toHaveValue(
+      await expect(targetRow.getByLabel("Appears as")).toHaveValue(
         targetMemberId!,
       );
       await expect(
@@ -940,7 +940,7 @@ test.describe("Group management", () => {
       });
       await expectFocusedConfirmation(
         targetConfirm,
-        `Remove app access for ${target.email}? Their ledger member and history will remain.`,
+        `Remove app access for ${target.email}? Their name and history stay in the group.`,
       );
       await expect(
         peerRow.getByRole("button", { name: "Remove access" }),
@@ -972,7 +972,7 @@ test.describe("Group management", () => {
       await expect(targetConfirmationForm.getByRole("alert")).toHaveText(
         "The group owner cannot be removed.",
       );
-      await expect(targetRow.getByLabel("Ledger member")).toHaveValue(
+      await expect(targetRow.getByLabel("Appears as")).toHaveValue(
         targetMemberId!,
       );
       await expect(
@@ -989,7 +989,7 @@ test.describe("Group management", () => {
       });
       await expectFocusedConfirmation(
         targetConfirm,
-        `Remove app access for ${target.email}? Their ledger member and history will remain.`,
+        `Remove app access for ${target.email}? Their name and history stay in the group.`,
       );
       await expect(targetRow.getByRole("alert")).toHaveCount(0);
 
@@ -1103,7 +1103,7 @@ test.describe("Group management", () => {
       ).getByRole("button", { name: "Confirm remove" });
       await expectFocusedConfirmation(
         peerConfirm,
-        `Remove app access for ${peer.email}? Their ledger member and history will remain.`,
+        `Remove app access for ${peer.email}? Their name and history stay in the group.`,
       );
       await peerConfirm.click();
 
@@ -1124,7 +1124,7 @@ test.describe("Group management", () => {
       await expect(
         ownerRow.getByRole("button", { name: "Remove access" }),
       ).toHaveCount(0);
-      await expect(ownerRow.getByLabel("Ledger member")).not.toBeFocused();
+      await expect(ownerRow.getByLabel("Appears as")).not.toBeFocused();
 
       const revokedResponse = await targetPage.goto(groupPath);
       expect(revokedResponse?.status()).toBe(404);
@@ -1156,7 +1156,7 @@ test.describe("Group management", () => {
         }),
       ).toHaveCount(0);
       const restoredTargetRow = accountAccessRow(ownerPage, target.email);
-      await expect(restoredTargetRow.getByLabel("Ledger member")).toHaveValue(
+      await expect(restoredTargetRow.getByLabel("Appears as")).toHaveValue(
         targetMemberId!,
       );
       await expect(accountAccessRow(ownerPage, peer.email)).toHaveCount(0);
