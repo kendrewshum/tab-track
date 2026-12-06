@@ -554,7 +554,7 @@ export default async function GroupPage({
           <AccessManagementStatus message={accessManagementStatus ?? null} />
           <div className="bg-white border border-slate-200 rounded-xl p-4">
             <h3 className="mb-2 text-sm font-medium text-slate-900">Group link</h3>
-            <GroupShareLinkPanel groupId={id} sharePath={sharePath} />
+            <GroupShareLinkPanel key={sharePath ?? "off"} groupId={id} sharePath={sharePath} />
             <div className="mt-4 border-t border-slate-100 pt-4">
               <h3 className="text-sm font-medium text-slate-900">Accounts</h3>
               <div className="mt-3 space-y-3">

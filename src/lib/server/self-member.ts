@@ -68,18 +68,64 @@ async function linkUnclaimedMember(
   return linked ?? null;
 }
 
-async function createSelfMember(
+async function insertSelfMember(
   executor: SelfMemberExecutor,
   input: { groupId: string; userId: string; generateId: () => string },
+  displayName: string | null,
 ): Promise<MemberRef> {
   const member = {
     id: input.generateId(),
     groupId: input.groupId,
     userId: input.userId,
-    name: toMemberName(await findDisplayName(executor, input.userId)),
+    name: toMemberName(displayName),
   };
   await executor.insert(members).values(member);
   return { id: member.id, name: member.name };
+}
+
+type SelfMemberInput = {
+  groupId: string;
+  userId: string;
+  preferredMemberId?: string | null;
+  now: number;
+  generateId: () => string;
+};
+
+/**
+ * The account's member when it has one or one can be linked unambiguously;
+ * otherwise null, with the members it could choose from and its display name.
+ */
+async function findOrLinkSelfMember(
+  executor: SelfMemberExecutor,
+  input: SelfMemberInput,
+): Promise<{ member: MemberRef | null; choices: MemberRef[]; displayName: string | null }> {
+  const groupMembers = await executor
+    .select({ id: members.id, name: members.name, userId: members.userId })
+    .from(members)
+    .where(eq(members.groupId, input.groupId));
+
+  const existing = groupMembers.find((member) => member.userId === input.userId);
+  if (existing) {
+    return { member: { id: existing.id, name: existing.name }, choices: [], displayName: null };
+  }
+
+  const tryLink = async (memberId: string) => {
+    const member = await linkUnclaimedMember(executor, input.groupId, memberId, input.userId);
+    return member ? { member, choices: [], displayName: null } : null;
+  };
+
+  const unclaimed = groupMembers.filter((member) => member.userId === null);
+  const preferred = unclaimed.find((member) => member.id === input.preferredMemberId);
+  const linkedPreferred = preferred ? await tryLink(preferred.id) : null;
+  if (linkedPreferred) {
+    return linkedPreferred;
+  }
+
+  const choices = await listChoosableMembers(executor, input, unclaimed);
+  const displayName = await findDisplayName(executor, input.userId);
+  const match = findUniqueNameMatch(displayName, choices);
+  const linkedMatch = match ? await tryLink(match.id) : null;
+  return linkedMatch ?? { member: null, choices, displayName };
 }
 
 /**
@@ -94,7 +140,8 @@ export async function ensureSelfMember(
   executor: SelfMemberExecutor,
   input: SelfMemberInput,
 ): Promise<MemberRef> {
-  return (await resolveSelfMember(executor, input, "create")) as MemberRef;
+  const found = await findOrLinkSelfMember(executor, input);
+  return found.member ?? insertSelfMember(executor, input, found.displayName);
 }
 
 /**
@@ -107,54 +154,11 @@ export async function ensureSelfMemberOrAsk(
   executor: SelfMemberExecutor,
   input: SelfMemberInput,
 ): Promise<MemberRef | null> {
-  return resolveSelfMember(executor, input, "ask");
-}
-
-type SelfMemberInput = {
-  groupId: string;
-  userId: string;
-  preferredMemberId?: string | null;
-  now: number;
-  generateId: () => string;
-};
-
-async function resolveSelfMember(
-  executor: SelfMemberExecutor,
-  input: SelfMemberInput,
-  whenUnmatched: "create" | "ask",
-): Promise<MemberRef | null> {
-  const groupMembers = await executor
-    .select({ id: members.id, name: members.name, userId: members.userId })
-    .from(members)
-    .where(eq(members.groupId, input.groupId));
-
-  const existing = groupMembers.find((member) => member.userId === input.userId);
-  if (existing) {
-    return { id: existing.id, name: existing.name };
+  const found = await findOrLinkSelfMember(executor, input);
+  if (found.member || found.choices.length > 0) {
+    return found.member;
   }
-
-  const unclaimed = groupMembers.filter((member) => member.userId === null);
-  const preferred = unclaimed.find((member) => member.id === input.preferredMemberId);
-  if (preferred) {
-    const linked = await linkUnclaimedMember(executor, input.groupId, preferred.id, input.userId);
-    if (linked) {
-      return linked;
-    }
-  }
-
-  const choices = await listChoosableMembers(executor, input, unclaimed);
-  const match = findUniqueNameMatch(await findDisplayName(executor, input.userId), choices);
-  if (match) {
-    const linked = await linkUnclaimedMember(executor, input.groupId, match.id, input.userId);
-    if (linked) {
-      return linked;
-    }
-  }
-
-  if (whenUnmatched === "ask" && choices.length > 0) {
-    return null;
-  }
-  return createSelfMember(executor, input);
+  return insertSelfMember(executor, input, found.displayName);
 }
 
 /** Unclaimed members that no active invitation has promised to someone else. */
@@ -199,7 +203,7 @@ export async function claimSelfMember<TSchema extends Record<string, unknown>>(
     }
 
     if (input.memberId === null) {
-      await createSelfMember(tx, input);
+      await insertSelfMember(tx, input, await findDisplayName(tx, input.userId));
       return true;
     }
 

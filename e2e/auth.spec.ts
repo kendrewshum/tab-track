@@ -1,17 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { createGroupLink, signIn, signUpAndLogin } from "./helpers";
+import {
+  appAccessSection,
+  createGroupLink,
+  joinWithGroupLink,
+  pickSelfMember,
+  signIn,
+  signUpAndLogin,
+  whichOneIsYouCard,
+  youBadgeRow,
+} from "./helpers";
 import { legacyFriendEmail } from "./legacy-access";
 import { seedEmailInvitation } from "./seed-invitation";
 
 function groupIdFromPath(groupPath: string): string {
   return groupPath.split("/").at(-1)!;
-}
-
-function appAccessSection(page: Page) {
-  return page
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "App Access" }) });
 }
 
 function accountAccessRow(page: Page, email: string) {
@@ -178,26 +181,16 @@ test.describe("Authentication and legacy group access", () => {
         displayName: `Share Guest ${suffix}`,
         email: `share-guest-${suffix}@example.com`,
       });
-      await guestPage.goto(link);
+      await joinWithGroupLink(guestPage, link);
       await expect(guestPage).toHaveURL(groupPath);
 
       // "Share Guest" matches no name, and the owner added "Guest", so the
       // app asks instead of adding a second entry for the same person.
-      const claimCard = guestPage
-        .locator("section")
-        .filter({ has: guestPage.getByRole("heading", { name: "Which one is you?" }) });
+      const claimCard = whichOneIsYouCard(guestPage);
       await expect(claimCard).toBeVisible();
       await expect(claimCard.getByRole("radio", { name: "Owner", exact: true })).toHaveCount(0);
-      await claimCard.getByRole("radio", { name: "Guest", exact: true }).check();
-      await claimCard.getByRole("button", { name: "That's me" }).click();
-      await expect(claimCard).toHaveCount(0);
-      await expect(
-        guestPage
-          .locator("section")
-          .filter({ has: guestPage.getByRole("heading", { name: "Balances" }) })
-          .getByText("you", { exact: true })
-          .locator("xpath=.."),
-      ).toContainText("Guest");
+      await pickSelfMember(guestPage, "Guest");
+      await expect(youBadgeRow(guestPage)).toContainText("Guest");
 
       await expect(guestPage.getByRole("heading", { name: "App Access" })).toHaveCount(0);
       await expect(guestPage.getByRole("button", { name: "Delete group" })).toHaveCount(0);

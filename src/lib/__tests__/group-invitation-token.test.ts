@@ -2,10 +2,7 @@ import { createHmac } from "node:crypto";
 
 import { describe, expect, test } from "vitest";
 
-import {
-  GROUP_INVITATION_COOKIE_TTL_SECONDS,
-  hashGroupInvitationToken,
-} from "@/lib/group-invitation-token";
+import { hashGroupInvitationToken } from "@/lib/group-invitation-token";
 
 describe("hashGroupInvitationToken", () => {
   test("returns the expected lowercase hexadecimal HMAC-SHA-256", () => {
@@ -24,11 +21,5 @@ describe("hashGroupInvitationToken", () => {
 
     expect(hashGroupInvitationToken("token-2", "secret-1")).not.toBe(hash);
     expect(hashGroupInvitationToken("token-1", "secret-2")).not.toBe(hash);
-  });
-});
-
-describe("invitation cookie lifetime", () => {
-  test("is thirty minutes", () => {
-    expect(GROUP_INVITATION_COOKIE_TTL_SECONDS).toBe(30 * 60);
   });
 });

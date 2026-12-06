@@ -1,7 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { createClient } from "@libsql/client";
+import { and, eq, isNull } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/libsql";
 
+import { groupInvitations, members } from "../src/db/schema";
 import { hashGroupInvitationToken } from "../src/lib/group-invitation-token";
 import { E2E_AUTH_SECRET, E2E_DATABASE_PATH } from "./test-env";
 
@@ -18,35 +21,37 @@ export async function seedEmailInvitation(input: {
   memberName?: string;
 }): Promise<string> {
   const client = createClient({ url: `file:${E2E_DATABASE_PATH}` });
+  const db = drizzle(client);
   try {
     let memberId: string | null = null;
     if (input.memberName) {
-      const result = await client.execute({
-        sql: "SELECT id FROM members WHERE group_id = ? AND name = ? AND user_id IS NULL",
-        args: [input.groupId, input.memberName],
-      });
-      if (result.rows.length !== 1) {
+      const matches = await db
+        .select({ id: members.id })
+        .from(members)
+        .where(
+          and(
+            eq(members.groupId, input.groupId),
+            eq(members.name, input.memberName),
+            isNull(members.userId),
+          ),
+        );
+      if (matches.length !== 1) {
         throw new Error(`Expected one unclaimed member named ${input.memberName}`);
       }
-      memberId = String(result.rows[0].id);
+      memberId = matches[0].id;
     }
 
     const rawToken = randomBytes(32).toString("base64url");
     const now = Date.now();
-    await client.execute({
-      sql: `INSERT INTO group_invitations
-              (id, group_id, email, role, member_id, token_hash, expires_at, created_at, updated_at)
-            VALUES (?, ?, ?, 'member', ?, ?, ?, ?, ?)`,
-      args: [
-        randomUUID(),
-        input.groupId,
-        input.email.trim().toLowerCase(),
-        memberId,
-        hashGroupInvitationToken(rawToken, E2E_AUTH_SECRET),
-        now + INVITATION_TTL_MS,
-        now,
-        now,
-      ],
+    await db.insert(groupInvitations).values({
+      id: randomUUID(),
+      groupId: input.groupId,
+      email: input.email.trim().toLowerCase(),
+      memberId,
+      tokenHash: hashGroupInvitationToken(rawToken, E2E_AUTH_SECRET),
+      expiresAt: now + INVITATION_TTL_MS,
+      createdAt: now,
+      updatedAt: now,
     });
     return `/invite/${rawToken}`;
   } finally {

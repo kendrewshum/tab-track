@@ -1,20 +1,15 @@
 import { cookies } from "next/headers";
-import { NextResponse } from "next/server";
 
 import { db } from "@/db";
-import { isGroupShareLinkToken } from "@/lib/group-share-link-token";
 import { createAuthAttemptStore } from "@/lib/server/auth-attempt-store";
 import { createAuthRateLimiter } from "@/lib/server/auth-rate-limit";
 import { getTrustedRequestSource } from "@/lib/server/auth-request-source";
 import {
   GROUP_INVITATION_COOKIE_NAME,
   getGroupInvitationCookieOptions,
+  privateRedirect as basePrivateRedirect,
 } from "@/lib/server/group-invitation-cookie";
-import {
-  claimGroupInvitation,
-  createGroupInvitationClaimStore,
-} from "@/lib/server/group-invitation-claims";
-import { joinGroupWithShareLink } from "@/lib/server/group-share-links";
+import { completePendingJoin } from "@/lib/server/pending-group-join";
 import { getCurrentUser } from "@/lib/server/session";
 import { generateId } from "@/lib/utils";
 
@@ -33,9 +28,7 @@ function privateRedirect(
   path: string,
   options: RedirectOptions = {},
 ) {
-  const response = NextResponse.redirect(new URL(path, request.url));
-  response.headers.set("Cache-Control", "no-store");
-  response.headers.set("Referrer-Policy", "no-referrer");
+  const response = basePrivateRedirect(request, path);
 
   if (options.deleteInvitationCookie) {
     response.cookies.set(
@@ -87,22 +80,15 @@ export async function GET(request: Request) {
       });
     }
 
-    const result = isGroupShareLinkToken(rawToken)
-      ? await joinGroupWithShareLink(db, {
-          rawToken,
-          secret,
-          userId: user.id,
-          now: Date.now(),
-          generateId,
-        })
-      : await claimGroupInvitation(createGroupInvitationClaimStore(db), {
-          rawToken,
-          secret,
-          user,
-          now: Date.now(),
-        });
+    const result = await completePendingJoin(db, {
+      rawToken,
+      secret,
+      user,
+      now: Date.now(),
+      generateId,
+    });
 
-    if (result.kind === "claimed" || result.kind === "joined") {
+    if (result.kind === "joined") {
       try {
         await limiter.succeed(attempt.reservation);
       } catch {

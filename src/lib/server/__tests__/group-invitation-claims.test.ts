@@ -17,7 +17,6 @@ import {
 } from "@/db/schema";
 import { hashGroupInvitationToken } from "@/lib/group-invitation-token";
 import {
-  GROUP_INVITATION_CLAIM_MAX_ATTEMPTS,
   claimGroupInvitation,
   createGroupInvitationClaimStore,
   inspectGroupInvitation,
@@ -25,6 +24,7 @@ import {
   type GroupInvitationClaimStore,
   type GroupInvitationClaimTransaction,
 } from "@/lib/server/group-invitation-claims";
+import { DATABASE_BUSY_MAX_ATTEMPTS } from "@/lib/server/sqlite-errors";
 
 type TestDatabase = ReturnType<
   typeof drizzle<{
@@ -872,7 +872,7 @@ describe("group invitation claims", () => {
         now,
       }),
     ).rejects.toBe(failure);
-    expect(transactionCalls).toBe(GROUP_INVITATION_CLAIM_MAX_ATTEMPTS);
+    expect(transactionCalls).toBe(DATABASE_BUSY_MAX_ATTEMPTS);
   });
 
   it("fully rolls back a busy transaction before retrying the guarded claim", async () => {

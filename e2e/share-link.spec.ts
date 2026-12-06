@@ -1,32 +1,27 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
 
-import { createGroupLink, createTestGroup, readGroupLink, signUpAndLogin } from "./helpers";
-
-function uniqueSuffix() {
-  return `${Date.now()}-${Math.round(Math.random() * 10_000)}`;
-}
-
-function appAccessSection(page: Page) {
-  return page
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "App Access" }) });
-}
-
-function youBadgeRow(page: Page) {
-  return page
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "Balances" }) })
-    .getByText("you", { exact: true })
-    .locator("xpath=..");
-}
+import {
+  appAccessSection,
+  createGroupLink,
+  createTestGroup,
+  newProjectBrowserContext,
+  readGroupLink,
+  signUpAndLogin,
+  uniqueSuffix,
+  youBadgeRow,
+} from "./helpers";
 
 async function createGroupWithLink(page: Page, groupName: string, memberNames: string[]) {
   const groupId = await createTestGroup(page, groupName, memberNames);
   return { groupId, link: await createGroupLink(page) };
 }
 
-async function withVisitor<T>(browser: Browser, run: (page: Page) => Promise<T>) {
-  const context = await browser.newContext();
+async function withVisitor<T>(
+  browser: Browser,
+  testInfo: TestInfo,
+  run: (page: Page) => Promise<T>,
+) {
+  const context = await newProjectBrowserContext(browser, testInfo);
   try {
     return await run(await context.newPage());
   } finally {
@@ -39,7 +34,7 @@ test.describe("Group share link", () => {
     page,
     browser,
     browserName,
-  }) => {
+  }, testInfo) => {
     const suffix = uniqueSuffix();
     const groupName = `Link Cabin ${suffix}`;
     const newcomerEmail = `link-newcomer-${suffix}@example.com`;
@@ -55,7 +50,7 @@ test.describe("Group share link", () => {
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
 
-    await withVisitor(browser, async (visitor) => {
+    await withVisitor(browser, testInfo, async (visitor) => {
       await visitor.goto(link);
       await expect(visitor).toHaveURL(/\/login\?invitation=1$/);
       await visitor.getByRole("link", { name: "Create an account" }).click();
@@ -82,12 +77,12 @@ test.describe("Group share link", () => {
   test("a signed-in account joins straight away, and opening the link again changes nothing", async ({
     page,
     browser,
-  }) => {
+  }, testInfo) => {
     const suffix = uniqueSuffix();
     const groupName = `Link Flat ${suffix}`;
     const { groupId, link } = await createGroupWithLink(page, groupName, ["Owner"]);
 
-    const member = await withVisitor(browser, async (visitor) => {
+    const member = await withVisitor(browser, testInfo, async (visitor) => {
       const account = await signUpAndLogin(visitor);
       await visitor.goto(link);
       await expect(visitor).toHaveURL(`/groups/${groupId}`);
@@ -106,7 +101,7 @@ test.describe("Group share link", () => {
   test("resetting the link stops the old one, and turning it off stops the new one", async ({
     page,
     browser,
-  }) => {
+  }, testInfo) => {
     const suffix = uniqueSuffix();
     const { groupId, link: oldLink } = await createGroupWithLink(
       page,
@@ -120,7 +115,7 @@ test.describe("Group share link", () => {
     const newLink = await readGroupLink(page);
     expect(newLink).not.toBe(oldLink);
 
-    await withVisitor(browser, async (visitor) => {
+    await withVisitor(browser, testInfo, async (visitor) => {
       await signUpAndLogin(visitor);
 
       await visitor.goto(oldLink);
@@ -137,14 +132,14 @@ test.describe("Group share link", () => {
     await expect(page.getByRole("button", { name: "Create group link" })).toBeVisible();
     await expect(appAccessSection(page).getByRole("textbox", { name: "Group link" })).toHaveCount(0);
 
-    await withVisitor(browser, async (visitor) => {
+    await withVisitor(browser, testInfo, async (visitor) => {
       await visitor.goto(newLink);
       await expect(visitor).toHaveURL("/invite/result?status=unavailable");
     });
   });
 
-  test("when copying is blocked, the link is selected for copying by hand", async ({ browser }) => {
-    const context = await browser.newContext();
+  test("when copying is blocked, the link is selected for copying by hand", async ({ browser }, testInfo) => {
+    const context = await newProjectBrowserContext(browser, testInfo);
     await context.addInitScript(() => {
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
     });

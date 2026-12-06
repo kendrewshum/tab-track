@@ -12,7 +12,6 @@ import {
   parseGroupAccessTarget,
   parseGroupInvitationTarget,
 } from "@/lib/group-access-management-form";
-import { isGroupShareLinkToken } from "@/lib/group-share-link-token";
 import { parseMemberAccountLinkForm } from "@/lib/member-account-link-form";
 import { hashPassword } from "@/lib/password";
 import { createAuthAttemptStore } from "@/lib/server/auth-attempt-store";
@@ -20,11 +19,6 @@ import { createAuthRateLimiter } from "@/lib/server/auth-rate-limit";
 import { getTrustedRequestSource } from "@/lib/server/auth-request-source";
 import { GROUP_INVITATION_COOKIE_NAME } from "@/lib/server/group-invitation-cookie";
 import {
-  createGroupInvitationClaimStore,
-  isInvitationAuthorizedForSignup,
-} from "@/lib/server/group-invitation-claims";
-import {
-  isGroupShareLinkActive,
   resetGroupShareLink,
   turnOffGroupShareLink,
 } from "@/lib/server/group-share-links";
@@ -37,6 +31,7 @@ import {
   createMemberAccountLinkStore,
   setAccountMemberLink,
 } from "@/lib/server/member-account-links";
+import { isSignupAuthorizedForPendingJoin } from "@/lib/server/pending-group-join";
 import { requireGroupOwner } from "@/lib/server/session";
 import { createSignupAccountAttempt } from "@/lib/server/signup-account";
 import { createUser, findUserByEmail } from "@/lib/server/users";
@@ -144,23 +139,13 @@ export async function signupAction(
       createUser,
       ...(invitationToken
         ? {
-            // A group share link lets anyone holding it sign up; an email
-            // invitation only lets the invited address sign up.
             authorizeAlternativeInvite: (normalizedEmail: string) =>
-              isGroupShareLinkToken(invitationToken)
-                ? isGroupShareLinkActive(db, {
-                    rawToken: invitationToken,
-                    secret,
-                  })
-                : isInvitationAuthorizedForSignup(
-                    createGroupInvitationClaimStore(db),
-                    {
-                      rawToken: invitationToken,
-                      secret,
-                      email: normalizedEmail,
-                      now: Date.now(),
-                    },
-                  ),
+              isSignupAuthorizedForPendingJoin(db, {
+                rawToken: invitationToken,
+                secret,
+                email: normalizedEmail,
+                now: Date.now(),
+              }),
           }
         : {}),
     },
@@ -298,28 +283,32 @@ export async function resetGroupShareLinkAction(
   groupId: string,
 ): Promise<AccessManagementFormState> {
   const { user } = await requireGroupOwner(groupId);
-
-  try {
-    await resetGroupShareLink(db, { groupId, userId: user.id, now: Date.now() });
-  } catch {
-    return { error: "We could not reset the group link. Try again." };
-  }
-
-  revalidatePath(`/groups/${groupId}`);
-  redirect(`/groups/${groupId}?accessManagement=link-reset`);
+  return updateGroupShareLink(groupId, "link-reset", "reset", () =>
+    resetGroupShareLink(db, { groupId, userId: user.id, now: Date.now() }),
+  );
 }
 
 export async function turnOffGroupShareLinkAction(
   groupId: string,
 ): Promise<AccessManagementFormState> {
   await requireGroupOwner(groupId);
+  return updateGroupShareLink(groupId, "link-off", "turn off", () =>
+    turnOffGroupShareLink(db, groupId),
+  );
+}
 
+async function updateGroupShareLink(
+  groupId: string,
+  status: "link-reset" | "link-off",
+  verb: string,
+  update: () => Promise<void>,
+): Promise<AccessManagementFormState> {
   try {
-    await turnOffGroupShareLink(db, groupId);
+    await update();
   } catch {
-    return { error: "We could not turn off the group link. Try again." };
+    return { error: `We could not ${verb} the group link. Try again.` };
   }
 
   revalidatePath(`/groups/${groupId}`);
-  redirect(`/groups/${groupId}?accessManagement=link-off`);
+  redirect(`/groups/${groupId}?accessManagement=${status}`);
 }

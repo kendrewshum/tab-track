@@ -4,7 +4,6 @@ import {
   type APIResponse,
   type Browser,
   type BrowserContext,
-  type BrowserContextOptions,
   type Locator,
   type Page,
   type Route,
@@ -13,10 +12,12 @@ import {
 import { extractCreatedGroupId } from "../src/lib/group-url";
 import {
   NOT_LISTED,
+  appAccessSection,
   createGroupLink,
   createTestGroup,
   fillExpenseBase,
   joinWithGroupLink,
+  newProjectBrowserContext,
   signUpAndLogin,
 } from "./helpers";
 import { seedEmailInvitation } from "./seed-invitation";
@@ -30,12 +31,6 @@ type CapturedPost = {
   headers: Record<string, string>;
   body: Buffer;
 };
-
-function appAccessSection(page: Page) {
-  return page
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "App Access" }) });
-}
 
 function accountAccessRow(page: Page, email: string) {
   return appAccessSection(page)
@@ -108,36 +103,6 @@ async function expectProjectDeviceProfile(page: Page, testInfo: TestInfo) {
       hasTouch: true,
     });
   }
-}
-
-function projectBrowserContextOptions(
-  testInfo: TestInfo,
-): BrowserContextOptions {
-  const {
-    baseURL,
-    deviceScaleFactor,
-    hasTouch,
-    isMobile,
-    locale,
-    timezoneId,
-    userAgent,
-    viewport,
-  } = testInfo.project.use;
-
-  return {
-    ...(baseURL !== undefined ? { baseURL } : {}),
-    ...(deviceScaleFactor !== undefined ? { deviceScaleFactor } : {}),
-    ...(hasTouch !== undefined ? { hasTouch } : {}),
-    ...(isMobile !== undefined ? { isMobile } : {}),
-    ...(locale !== undefined ? { locale } : {}),
-    ...(timezoneId !== undefined ? { timezoneId } : {}),
-    ...(userAgent !== undefined ? { userAgent } : {}),
-    ...(viewport !== undefined ? { viewport } : {}),
-  };
-}
-
-function newProjectBrowserContext(browser: Browser, testInfo: TestInfo) {
-  return browser.newContext(projectBrowserContextOptions(testInfo));
 }
 
 async function createNamedGroup(
@@ -605,10 +570,7 @@ test.describe("Group management", () => {
     await invitedContext.close();
 
     await page.reload();
-    const appAccessSection = page
-      .locator("section")
-      .filter({ has: page.getByRole("heading", { name: "App Access" }) });
-    await expect(appAccessSection.getByText(invited.email, { exact: true })).toBeVisible();
+    await expect(appAccessSection(page).getByText(invited.email, { exact: true })).toBeVisible();
   });
 
   test("owner manages account links while shared members cannot see or change them", async ({

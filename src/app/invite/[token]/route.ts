@@ -1,10 +1,8 @@
-import { NextResponse } from "next/server";
-
 import { db } from "@/db";
 import {
-  GROUP_INVITATION_COOKIE_NAME,
   GROUP_INVITATION_COOKIE_TTL_SECONDS,
-  getGroupInvitationCookieOptions,
+  privateRedirect,
+  redirectToInvitationClaim,
 } from "@/lib/server/group-invitation-cookie";
 import {
   createGroupInvitationClaimStore,
@@ -15,13 +13,6 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const UNAVAILABLE_PATH = "/invite/result?status=unavailable";
-
-function privateRedirect(request: Request, path: string) {
-  const response = NextResponse.redirect(new URL(path, request.url));
-  response.headers.set("Cache-Control", "no-store");
-  response.headers.set("Referrer-Policy", "no-referrer");
-  return response;
-}
 
 export async function GET(
   request: Request,
@@ -50,17 +41,11 @@ export async function GET(
       return privateRedirect(request, UNAVAILABLE_PATH);
     }
 
-    const maxAge = Math.min(
-      GROUP_INVITATION_COOKIE_TTL_SECONDS,
-      remainingSeconds,
-    );
-    const response = privateRedirect(request, "/invite/claim");
-    response.cookies.set(
-      GROUP_INVITATION_COOKIE_NAME,
+    return redirectToInvitationClaim(
+      request,
       token,
-      getGroupInvitationCookieOptions(maxAge, request.url),
+      Math.min(GROUP_INVITATION_COOKIE_TTL_SECONDS, remainingSeconds),
     );
-    return response;
   } catch {
     return privateRedirect(request, UNAVAILABLE_PATH);
   }

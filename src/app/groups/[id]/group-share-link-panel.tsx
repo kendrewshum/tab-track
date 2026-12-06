@@ -7,6 +7,8 @@ import { PendingSubmitButton } from "@/components/pending-submit-button";
 
 import { AccessManagementAction } from "./access-management-action";
 
+const subscribeToNothing = () => () => {};
+
 export function GroupShareLinkPanel({
   groupId,
   sharePath,
@@ -15,22 +17,20 @@ export function GroupShareLinkPanel({
   sharePath: string | null;
 }) {
   const inputId = React.useId();
-  const [shareUrl, setShareUrl] = React.useState(sharePath ?? "");
+  // Remount with key={sharePath} so a new link starts with a fresh copy status.
+  const origin = React.useSyncExternalStore(
+    subscribeToNothing,
+    () => window.location.origin,
+    () => null,
+  );
+  const shareUrl = sharePath && origin ? new URL(sharePath, origin).toString() : (sharePath ?? "");
   const [copyStatus, setCopyStatus] = React.useState<"idle" | "copied" | "manual">(
     "idle",
   );
   const inputRef = React.useRef<HTMLInputElement>(null);
 
-  React.useEffect(() => {
-    setShareUrl(sharePath ? new URL(sharePath, window.location.origin).toString() : "");
-    setCopyStatus("idle");
-  }, [sharePath]);
-
   async function copyLink() {
     try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error("Clipboard unavailable");
-      }
       await navigator.clipboard.writeText(shareUrl);
       setCopyStatus("copied");
     } catch {

@@ -9,7 +9,7 @@ import {
 import {
   isMemberLinkUniqueConflict,
   retryWhenDatabaseBusy,
-} from "@/lib/server/group-invitation-claims";
+} from "@/lib/server/sqlite-errors";
 import { ensureSelfMemberOrAsk } from "@/lib/server/self-member";
 
 type Database<TSchema extends Record<string, unknown>> = LibSQLDatabase<TSchema>;
@@ -33,7 +33,7 @@ export async function findGroupShareLinkId<TSchema extends Record<string, unknow
 
 /**
  * Turns the group's share link on, or replaces it so the previous link stops
- * working. Returns the new link id.
+ * working.
  */
 export async function resetGroupShareLink<TSchema extends Record<string, unknown>>(
   db: Database<TSchema>,
@@ -43,18 +43,16 @@ export async function resetGroupShareLink<TSchema extends Record<string, unknown
     now: number;
     generateLinkId?: () => string;
   },
-): Promise<string> {
-  const id = (input.generateLinkId ?? generateGroupShareLinkId)();
-  await db.transaction(async (tx) => {
-    await tx.delete(groupShareLinks).where(eq(groupShareLinks.groupId, input.groupId));
-    await tx.insert(groupShareLinks).values({
-      id,
-      groupId: input.groupId,
-      createdByUserId: input.userId,
-      createdAt: input.now,
-    });
-  });
-  return id;
+): Promise<void> {
+  const link = {
+    id: (input.generateLinkId ?? generateGroupShareLinkId)(),
+    createdByUserId: input.userId,
+    createdAt: input.now,
+  };
+  await db
+    .insert(groupShareLinks)
+    .values({ ...link, groupId: input.groupId })
+    .onConflictDoUpdate({ target: groupShareLinks.groupId, set: link });
 }
 
 export async function turnOffGroupShareLink<TSchema extends Record<string, unknown>>(
