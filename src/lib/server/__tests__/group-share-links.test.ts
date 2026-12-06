@@ -17,6 +17,7 @@ import {
 } from "@/db/schema";
 import { createGroupShareLinkToken } from "@/lib/group-share-link-token";
 import {
+  createGroupShareLink,
   findGroupShareLinkId,
   isGroupShareLinkActive,
   joinGroupWithShareLink,
@@ -71,6 +72,16 @@ function idSequence() {
 }
 
 async function turnOnLink(db: TestDatabase, groupId: string, linkId: string) {
+  await createGroupShareLink(db, {
+    groupId,
+    userId: "owner",
+    now,
+    generateLinkId: () => linkId,
+  });
+  return createGroupShareLinkToken(linkId, secret);
+}
+
+async function resetLink(db: TestDatabase, groupId: string, linkId: string) {
   await resetGroupShareLink(db, {
     groupId,
     userId: "owner",
@@ -115,6 +126,19 @@ describe("group share links", () => {
     expect(await findGroupShareLinkId(db, "group-a")).toBe("link-1");
     expect(await findGroupShareLinkId(db, "group-b")).toBe("link-b");
     expect(await db.select().from(groupShareLinks)).toHaveLength(2);
+  });
+
+  it("keeps the current link when it is created again, and replaces it on reset", async () => {
+    const db = await createTestDatabase();
+    const firstToken = await turnOnLink(db, "group-a", "link-1");
+
+    await turnOnLink(db, "group-a", "link-2");
+    expect(await findGroupShareLinkId(db, "group-a")).toBe("link-1");
+    expect(await isGroupShareLinkActive(db, { rawToken: firstToken, secret })).toBe(true);
+
+    await resetLink(db, "group-a", "link-3");
+    expect(await findGroupShareLinkId(db, "group-a")).toBe("link-3");
+    expect(await isGroupShareLinkActive(db, { rawToken: firstToken, secret })).toBe(false);
   });
 
   it("lets a new account join under its own name, matching an unclaimed member", async () => {
@@ -174,7 +198,7 @@ describe("group share links", () => {
   it("stops the old link working after a reset, while the new one works", async () => {
     const db = await createTestDatabase();
     const oldToken = await turnOnLink(db, "group-a", "link-1");
-    const newToken = await turnOnLink(db, "group-a", "link-2");
+    const newToken = await resetLink(db, "group-a", "link-2");
 
     expect(await isGroupShareLinkActive(db, { rawToken: oldToken, secret })).toBe(false);
     await expect(join(db, oldToken)).resolves.toEqual({ kind: "unavailable" });

@@ -36,6 +36,9 @@ export function SignupForm({
           value="app-invite-code"
         />
       ) : null}
+      {hasGroupInvitation && !useAppInviteCode ? (
+        <input type="hidden" name="_groupInvitation" value="1" />
+      ) : null}
 
       <div>
         <label

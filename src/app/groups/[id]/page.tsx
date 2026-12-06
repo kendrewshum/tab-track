@@ -134,7 +134,9 @@ export default async function GroupPage({
           ),
           pendingInvitationRows: buildPendingInvitationRows(invitationRows),
           sharePath:
-            shareLinkId && secret ? getGroupShareLinkPath(shareLinkId, secret) : null,
+            shareLinkId && secret?.trim()
+              ? getGroupShareLinkPath(shareLinkId, secret)
+              : null,
         };
       })()
     : {

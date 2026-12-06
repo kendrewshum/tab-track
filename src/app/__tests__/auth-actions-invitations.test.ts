@@ -342,13 +342,33 @@ describe("invitation-aware authentication actions", () => {
     });
   });
 
-  test("still requires the app code once a group share link is reset or turned off", async () => {
+  test("says the group link stopped working once it is reset or turned off", async () => {
     cookieStore = requestCookieStore("link-id.signature");
     mocks.cookies.mockResolvedValue(cookieStore);
     mocks.isGroupShareLinkActive.mockResolvedValue(false);
 
     await expect(signupAction({}, signupForm())).resolves.toEqual({
-      error: "That invite code is not valid.",
+      error: "This group link no longer works. Ask the group owner for a new one.",
+    });
+    expect(mocks.createUser).not.toHaveBeenCalled();
+  });
+
+  test("still accepts the app invite code once a group share link stops working", async () => {
+    vi.stubEnv("APP_INVITE_CODE", "crew-code");
+    cookieStore = requestCookieStore("link-id.signature");
+    mocks.cookies.mockResolvedValue(cookieStore);
+    mocks.isGroupShareLinkActive.mockResolvedValue(false);
+
+    await expect(signupAction({}, signupForm("crew-code"))).resolves.toEqual({});
+    expect(mocks.createUser).toHaveBeenCalled();
+  });
+
+  test("says the invitation timed out when its cookie expired while the form was open", async () => {
+    const formData = signupForm();
+    formData.set("_groupInvitation", "1");
+
+    await expect(signupAction({}, formData)).resolves.toEqual({
+      error: "Your invitation timed out. Open the link again to continue.",
     });
     expect(mocks.createUser).not.toHaveBeenCalled();
   });

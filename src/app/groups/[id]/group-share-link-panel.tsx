@@ -28,6 +28,10 @@ export function GroupShareLinkPanel({
     "idle",
   );
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const [createState, createAction] = React.useActionState(
+    createGroupShareLinkAction.bind(null, groupId),
+    {},
+  );
 
   async function copyLink() {
     try {
@@ -46,13 +50,18 @@ export function GroupShareLinkPanel({
         <p className="text-sm text-slate-500">
           One link for everyone. Anyone who opens it can join this group.
         </p>
-        <form action={createGroupShareLinkAction.bind(null, groupId)}>
+        <form action={createAction} className="space-y-2">
           <PendingSubmitButton
             pendingLabel="Creating..."
             className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-700"
           >
             Create group link
           </PendingSubmitButton>
+          {createState.error ? (
+            <p className="text-sm text-red-600" role="alert">
+              {createState.error}
+            </p>
+          ) : null}
         </form>
       </div>
     );

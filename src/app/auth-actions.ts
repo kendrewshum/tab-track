@@ -12,6 +12,7 @@ import {
   parseGroupAccessTarget,
   parseGroupInvitationTarget,
 } from "@/lib/group-access-management-form";
+import { isGroupShareLinkToken } from "@/lib/group-share-link-token";
 import { parseMemberAccountLinkForm } from "@/lib/member-account-link-form";
 import { hashPassword } from "@/lib/password";
 import { createAuthAttemptStore } from "@/lib/server/auth-attempt-store";
@@ -19,6 +20,7 @@ import { createAuthRateLimiter } from "@/lib/server/auth-rate-limit";
 import { getTrustedRequestSource } from "@/lib/server/auth-request-source";
 import { GROUP_INVITATION_COOKIE_NAME } from "@/lib/server/group-invitation-cookie";
 import {
+  createGroupShareLink,
   resetGroupShareLink,
   turnOffGroupShareLink,
 } from "@/lib/server/group-share-links";
@@ -53,6 +55,10 @@ export type AccessManagementFormState = {
 const LOGIN_UNAVAILABLE_MESSAGE =
   "That email and password do not match, or too many attempts were made. Try again later.";
 const INVITATION_CLAIM_CONTINUE_PATH = "/invite/continue";
+const INVITATION_TIMED_OUT_MESSAGE =
+  "Your invitation timed out. Open the link again to continue.";
+const GROUP_LINK_UNAVAILABLE_MESSAGE =
+  "This group link no longer works. Ask the group owner for a new one.";
 
 export async function loginAction(
   _previousState: AuthFormState,
@@ -110,6 +116,10 @@ export async function signupAction(
   const invitationToken = useAppInviteCode
     ? undefined
     : storedInvitationToken;
+  // The form was shown for an invitation, but its cookie has since expired.
+  if (formData.get("_groupInvitation") === "1" && !useAppInviteCode && !invitationToken) {
+    return { error: INVITATION_TIMED_OUT_MESSAGE };
+  }
   if (!invitationToken) {
     const configError = getAuthConfigError({
       AUTH_SECRET: secret,
@@ -146,6 +156,9 @@ export async function signupAction(
                 email: normalizedEmail,
                 now: Date.now(),
               }),
+            ...(isGroupShareLinkToken(invitationToken)
+              ? { alternativeInviteUnavailableMessage: GROUP_LINK_UNAVAILABLE_MESSAGE }
+              : {}),
           }
         : {}),
     },
@@ -271,12 +284,13 @@ export async function cancelGroupInvitationAction(
   redirect(`/groups/${groupId}?accessManagement=invitation-cancelled`);
 }
 
-export async function createGroupShareLinkAction(groupId: string): Promise<void> {
+export async function createGroupShareLinkAction(
+  groupId: string,
+): Promise<AccessManagementFormState> {
   const { user } = await requireGroupOwner(groupId);
-  await resetGroupShareLink(db, { groupId, userId: user.id, now: Date.now() });
-
-  revalidatePath(`/groups/${groupId}`);
-  redirect(`/groups/${groupId}?accessManagement=link-created`);
+  return updateGroupShareLink(groupId, "link-created", "create", () =>
+    createGroupShareLink(db, { groupId, userId: user.id, now: Date.now() }),
+  );
 }
 
 export async function resetGroupShareLinkAction(
@@ -299,7 +313,7 @@ export async function turnOffGroupShareLinkAction(
 
 async function updateGroupShareLink(
   groupId: string,
-  status: "link-reset" | "link-off",
+  status: "link-created" | "link-reset" | "link-off",
   verb: string,
   update: () => Promise<void>,
 ): Promise<AccessManagementFormState> {

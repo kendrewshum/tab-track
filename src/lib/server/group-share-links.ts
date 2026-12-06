@@ -31,28 +31,46 @@ export async function findGroupShareLinkId<TSchema extends Record<string, unknow
   return link?.id ?? null;
 }
 
-/**
- * Turns the group's share link on, or replaces it so the previous link stops
- * working.
- */
-export async function resetGroupShareLink<TSchema extends Record<string, unknown>>(
-  db: Database<TSchema>,
-  input: {
-    groupId: string;
-    userId: string;
-    now: number;
-    generateLinkId?: () => string;
-  },
-): Promise<void> {
-  const link = {
+type NewLinkInput = {
+  groupId: string;
+  userId: string;
+  now: number;
+  generateLinkId?: () => string;
+};
+
+function newLinkRow(input: NewLinkInput) {
+  return {
     id: (input.generateLinkId ?? generateGroupShareLinkId)(),
+    groupId: input.groupId,
     createdByUserId: input.userId,
     createdAt: input.now,
   };
+}
+
+/**
+ * Turns the group's share link on. A link that is already on is kept, so a
+ * stale page cannot break a link the owner has already shared.
+ */
+export async function createGroupShareLink<TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  input: NewLinkInput,
+): Promise<void> {
   await db
     .insert(groupShareLinks)
-    .values({ ...link, groupId: input.groupId })
-    .onConflictDoUpdate({ target: groupShareLinks.groupId, set: link });
+    .values(newLinkRow(input))
+    .onConflictDoNothing({ target: groupShareLinks.groupId });
+}
+
+/** Replaces the group's share link so the previous one stops working. */
+export async function resetGroupShareLink<TSchema extends Record<string, unknown>>(
+  db: Database<TSchema>,
+  input: NewLinkInput,
+): Promise<void> {
+  const { groupId, ...replacement } = newLinkRow(input);
+  await db
+    .insert(groupShareLinks)
+    .values({ groupId, ...replacement })
+    .onConflictDoUpdate({ target: groupShareLinks.groupId, set: replacement });
 }
 
 export async function turnOffGroupShareLink<TSchema extends Record<string, unknown>>(
