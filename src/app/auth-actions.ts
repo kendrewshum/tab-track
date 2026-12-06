@@ -12,8 +12,6 @@ import {
   parseGroupAccessTarget,
   parseGroupInvitationTarget,
 } from "@/lib/group-access-management-form";
-import { parseGroupInvitationForm } from "@/lib/group-invitation-form";
-import { generateGroupInvitationToken } from "@/lib/group-invitation-token";
 import { isGroupShareLinkToken } from "@/lib/group-share-link-token";
 import { parseMemberAccountLinkForm } from "@/lib/member-account-link-form";
 import { hashPassword } from "@/lib/password";
@@ -31,10 +29,6 @@ import {
   turnOffGroupShareLink,
 } from "@/lib/server/group-share-links";
 import {
-  createGroupSharingStore,
-  shareGroup,
-} from "@/lib/server/group-sharing";
-import {
   cancelGroupInvitation,
   createGroupAccessManagementStore,
   revokeGroupAccess,
@@ -46,16 +40,9 @@ import {
 import { requireGroupOwner } from "@/lib/server/session";
 import { createSignupAccountAttempt } from "@/lib/server/signup-account";
 import { createUser, findUserByEmail } from "@/lib/server/users";
-import { generateId } from "@/lib/utils";
 
 export type AuthFormState = {
   error?: string;
-};
-
-export type InviteFormState = {
-  error?: string;
-  success?: string;
-  invitationPath?: string;
 };
 
 export type MemberAccountLinkFormState = {
@@ -208,57 +195,6 @@ export async function signupAction(
 
 export async function logoutAction() {
   await signOut({ redirectTo: "/login" });
-}
-
-export async function inviteUserToGroupAction(
-  groupId: string,
-  _previousState: InviteFormState,
-  formData: FormData
-): Promise<InviteFormState> {
-  await requireGroupOwner(groupId);
-
-  const parsed = parseGroupInvitationForm(formData);
-  if (!parsed.success) {
-    return { error: "Enter a valid email address." };
-  }
-
-  const secret = process.env.AUTH_SECRET;
-  if (!secret) {
-    return { error: "Authentication is not configured yet. Add AUTH_SECRET in Vercel." };
-  }
-
-  const result = await shareGroup(createGroupSharingStore(db), {
-    groupId,
-    ...parsed.data,
-    secret,
-    now: Date.now(),
-    generateId,
-    generateToken: generateGroupInvitationToken,
-  });
-
-  if (result.kind === "invalid-member") {
-    return { error: "Choose a valid name." };
-  }
-
-  if (result.kind === "already-shared") {
-    return { error: "That user already has access to this group." };
-  }
-
-  revalidatePath("/");
-  revalidatePath(`/groups/${groupId}`);
-
-  if (result.kind === "invitation-created") {
-    return {
-      success: `Invitation created for ${result.email}.`,
-      invitationPath: result.invitationPath,
-    };
-  }
-
-  return {
-    success: result.memberName
-      ? `Shared with ${result.email}. They joined as ${result.memberName}.`
-      : `Shared with ${result.email}.`,
-  };
 }
 
 export async function setMemberAccountLinkAction(

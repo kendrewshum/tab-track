@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-import { createTestGroup, signUpAndLogin } from "./helpers";
+import { createGroupLink, createTestGroup, readGroupLink, signUpAndLogin } from "./helpers";
 
 function uniqueSuffix() {
   return `${Date.now()}-${Math.round(Math.random() * 10_000)}`;
@@ -22,15 +22,7 @@ function youBadgeRow(page: Page) {
 
 async function createGroupWithLink(page: Page, groupName: string, memberNames: string[]) {
   const groupId = await createTestGroup(page, groupName, memberNames);
-  await page.getByRole("button", { name: "Create group link" }).click();
-  await expect(page.getByText("Group link created.")).toBeVisible();
-  return { groupId, link: await readGroupLink(page) };
-}
-
-async function readGroupLink(page: Page): Promise<string> {
-  const field = appAccessSection(page).getByRole("textbox", { name: "Group link" });
-  await expect(field).toHaveValue(/^http:\/\/[^/]+\/join\/[\w-]+\.[\w-]+$/);
-  return field.inputValue();
+  return { groupId, link: await createGroupLink(page) };
 }
 
 async function withVisitor<T>(browser: Browser, run: (page: Page) => Promise<T>) {
@@ -149,5 +141,27 @@ test.describe("Group share link", () => {
       await visitor.goto(newLink);
       await expect(visitor).toHaveURL("/invite/result?status=unavailable");
     });
+  });
+
+  test("when copying is blocked, the link is selected for copying by hand", async ({ browser }) => {
+    const context = await browser.newContext();
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    });
+
+    try {
+      const page = await context.newPage();
+      const { link } = await createGroupWithLink(page, `Link Manual ${uniqueSuffix()}`, ["Owner"]);
+
+      await page.getByRole("button", { name: "Copy link" }).click();
+      await expect(
+        page.getByRole("alert").filter({ hasText: "Copy the link from the box above." }),
+      ).toBeVisible();
+      const field = page.getByRole("textbox", { name: "Group link" });
+      await expect(field).toHaveValue(link);
+      await expect(field).toBeFocused();
+    } finally {
+      await context.close();
+    }
   });
 });

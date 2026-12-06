@@ -34,6 +34,7 @@ export function GroupShareLinkPanel({
       await navigator.clipboard.writeText(shareUrl);
       setCopyStatus("copied");
     } catch {
+      inputRef.current?.focus();
       inputRef.current?.select();
       setCopyStatus("manual");
     }

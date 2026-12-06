@@ -40,7 +40,6 @@ import { PendingSubmitButton } from "@/components/pending-submit-button";
 import { DeleteGroupButton } from "./delete-group-button";
 import { ConfirmDeleteButton } from "./confirm-delete-button";
 import { GroupShareLinkPanel } from "./group-share-link-panel";
-import { InviteUserForm } from "./invite-user-form";
 import { MemberAccountLinkForm } from "./member-account-link-form";
 import { AccessManagementAction } from "./access-management-action";
 import { AccessManagementStatus } from "./access-management-status";
@@ -145,17 +144,6 @@ export default async function GroupPage({
       };
   const { accountMemberLinkRows, pendingInvitationRows, sharePath } =
     ownerManagementData;
-  const inviteMemberChoices = canManageGroup
-    ? groupMembers
-        .filter((member) => member.userId === null)
-        .map((member) => ({ id: member.id, name: member.name }))
-        .sort(
-          (left, right) =>
-            left.name.localeCompare(right.name, "en", {
-              sensitivity: "base",
-            }) || left.id.localeCompare(right.id),
-        )
-    : [];
 
   const groupExpenses = allGroupExpenses.filter((expense) => expense.deletedAt === null);
   const expenseIds = allGroupExpenses.map((expense) => expense.id);
@@ -567,13 +555,6 @@ export default async function GroupPage({
           <div className="bg-white border border-slate-200 rounded-xl p-4">
             <h3 className="mb-2 text-sm font-medium text-slate-900">Group link</h3>
             <GroupShareLinkPanel groupId={id} sharePath={sharePath} />
-            <div className="mt-4 border-t border-slate-100 pt-4">
-              <h3 className="text-sm font-medium text-slate-900">Invite by email</h3>
-              <p className="mt-1 mb-3 text-sm text-slate-500">
-                For one person. You can choose the name they join as.
-              </p>
-              <InviteUserForm groupId={id} choices={inviteMemberChoices} />
-            </div>
             <div className="mt-4 border-t border-slate-100 pt-4">
               <h3 className="text-sm font-medium text-slate-900">Accounts</h3>
               <div className="mt-3 space-y-3">

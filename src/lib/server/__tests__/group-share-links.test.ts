@@ -139,6 +139,17 @@ describe("group share links", () => {
     ]);
   });
 
+  it("grants access but leaves the name for the person to pick when nothing matches", async () => {
+    const db = await createTestDatabase();
+    await db.update(users).set({ displayName: "Samantha" }).where(eq(users.id, "sam"));
+    const token = await turnOnLink(db, "group-a", "link-1");
+
+    await expect(join(db, token)).resolves.toEqual({ kind: "joined", groupId: "group-a" });
+
+    expect(await accessFor(db, "group-a", "sam")).toEqual([{ role: "member" }]);
+    expect(await membersOf(db, "group-a", "sam")).toEqual([]);
+  });
+
   it("changes nothing when the account opens the link again", async () => {
     const db = await createTestDatabase();
     const token = await turnOnLink(db, "group-a", "link-1");

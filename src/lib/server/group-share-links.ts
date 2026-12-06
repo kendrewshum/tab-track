@@ -10,7 +10,7 @@ import {
   isMemberLinkUniqueConflict,
   retryWhenDatabaseBusy,
 } from "@/lib/server/group-invitation-claims";
-import { ensureSelfMember } from "@/lib/server/self-member";
+import { ensureSelfMemberOrAsk } from "@/lib/server/self-member";
 
 type Database<TSchema extends Record<string, unknown>> = LibSQLDatabase<TSchema>;
 
@@ -86,9 +86,10 @@ export async function isGroupShareLinkActive<TSchema extends Record<string, unkn
 }
 
 /**
- * Gives the account member access to the link's group and makes sure it has a
- * member there (keeping, matching or creating one by name). Joining a group
- * the account can already open changes nothing.
+ * Gives the account member access to the link's group. Its name there is
+ * matched or created automatically when that is unambiguous; otherwise the
+ * group page asks "Which one is you?". Joining a group the account can
+ * already open changes nothing.
  */
 export async function joinGroupWithShareLink<TSchema extends Record<string, unknown>>(
   db: Database<TSchema>,
@@ -123,7 +124,7 @@ export async function joinGroupWithShareLink<TSchema extends Record<string, unkn
         .onConflictDoNothing({ target: [groupAccess.groupId, groupAccess.userId] });
 
       try {
-        await ensureSelfMember(tx, {
+        await ensureSelfMemberOrAsk(tx, {
           groupId,
           userId: input.userId,
           now: input.now,

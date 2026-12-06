@@ -1,6 +1,7 @@
+import { randomBytes } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
-import { generateGroupInvitationToken } from "@/lib/group-invitation-token";
 import {
   createGroupShareLinkToken,
   generateGroupShareLinkId,
@@ -46,8 +47,9 @@ describe("group share link tokens", () => {
 
   it("tells share link tokens apart from email invitation tokens", () => {
     expect(isGroupShareLinkToken(createGroupShareLinkToken("link-1", secret))).toBe(true);
+    // Email invitation tokens were 32 random bytes in base64url.
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      expect(isGroupShareLinkToken(generateGroupInvitationToken())).toBe(false);
+      expect(isGroupShareLinkToken(randomBytes(32).toString("base64url"))).toBe(false);
     }
   });
 });

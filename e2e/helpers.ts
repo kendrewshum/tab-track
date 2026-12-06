@@ -102,3 +102,40 @@ export async function fillExpenseBase(
     await page.getByRole("combobox", { name: /Paid by/i }).selectOption({ label: opts.paidBy });
   }
 }
+
+/** Turns on the group link from the owner's group page and returns it. */
+export async function createGroupLink(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Create group link" }).click();
+  await expect(page.getByText("Group link created.")).toBeVisible();
+  return readGroupLink(page);
+}
+
+export async function readGroupLink(page: Page): Promise<string> {
+  const field = page.getByRole("textbox", { name: "Group link" });
+  await expect(field).toHaveValue(/^https?:\/\/[^/]+\/join\/[\w-]+\.[\w-]+$/);
+  return field.inputValue();
+}
+
+/** Pass as `pick` to choose "I'm not listed" on the "Which one is you?" card. */
+export const NOT_LISTED = "I'm not listed";
+
+/**
+ * Opens a group link as a signed-in account and, when `pick` is given,
+ * answers "Which one is you?" with that name (or NOT_LISTED).
+ */
+export async function joinWithGroupLink(page: Page, link: string, pick?: string) {
+  await page.goto(link);
+  await page.waitForURL((url) => /^\/groups\/[^/]+$/.test(url.pathname));
+  if (pick === undefined) {
+    return;
+  }
+
+  const card = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Which one is you?" }) });
+  await card
+    .getByRole("radio", pick === NOT_LISTED ? { name: /I'm not listed/ } : { name: pick, exact: true })
+    .check();
+  await card.getByRole("button", { name: "That's me" }).click();
+  await expect(card).toHaveCount(0);
+}
