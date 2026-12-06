@@ -204,7 +204,7 @@ test.describe("Adding expenses – equal split", () => {
     await expect(page.getByText("Invalid Percentage", { exact: true })).toHaveCount(0);
   });
 
-  test("deleting preserves expense history while removing it from the active ledger", async ({
+  test("deleting preserves expense history while removing it from the balances", async ({
     page,
   }) => {
     const id = await createTestGroup(page, "E2E Delete", ["Alice", "Bob"]);

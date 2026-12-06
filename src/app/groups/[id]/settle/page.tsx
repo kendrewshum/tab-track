@@ -121,12 +121,11 @@ export default async function SettlePage({
       {showReopenedLedgerWarning && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
           <p className="text-sm font-medium text-amber-900">
-            Payments remain in your history, but edited expenses reopened the current
-            ledger.
+            Payments remain in your history, but edited expenses changed the balances.
           </p>
           <p className="text-sm text-amber-800 mt-1">
             Earlier payments stay recorded. If the balances below still show debt, record
-            another payment to settle the current ledger.
+            another payment to settle up.
           </p>
         </div>
       )}
@@ -260,8 +259,8 @@ export default async function SettlePage({
         <section>
           <h2 className="font-semibold text-slate-900 mb-1">Settlement Activity</h2>
           <p className="text-sm text-slate-500 mb-3">
-            Settlement records stay in the ledger. If an older expense changes later, add
-            another payment instead of rewriting history.
+            Payments stay recorded. If an older expense changes later, add another payment
+            instead of rewriting history.
           </p>
           <div className="space-y-2">
             {settlementActivity.map((s) => (

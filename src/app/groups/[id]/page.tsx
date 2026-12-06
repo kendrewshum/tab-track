@@ -408,7 +408,7 @@ export default async function GroupPage({
                     </Link>
                     <ConfirmDeleteButton
                       action={deleteExpense.bind(null, id, expense.id)}
-                      message="Delete this expense from the active ledger? Its activity history will be preserved."
+                      message="Delete this expense? It will no longer count toward balances, but it stays in the activity history."
                       pendingLabel="Deleting..."
                       className="text-slate-300 hover:text-red-400 transition-colors text-lg leading-none disabled:opacity-70 disabled:cursor-not-allowed"
                       title="Delete expense"
@@ -427,8 +427,8 @@ export default async function GroupPage({
       <section>
         <h2 className="font-semibold text-slate-900 mb-1">Activity</h2>
         <p className="text-sm text-slate-500 mb-3">
-          Payments stay in history even if older expenses are edited later. If the current
-          ledger shows debt again, record another payment.
+          Payments stay in history even if older expenses are edited later. If the balances
+          show debt again, record another payment.
         </p>
         {activityEvents.length === 0 ? (
           <div className="text-center py-8 px-4 bg-slate-100/70 rounded-2xl">
