@@ -18,6 +18,7 @@ import {
   fillExpenseBase,
   joinWithGroupLink,
   newProjectBrowserContext,
+  optionValue,
   signUpAndLogin,
 } from "./helpers";
 import { seedEmailInvitation } from "./seed-invitation";
@@ -654,9 +655,7 @@ test.describe("Group management", () => {
       await expect(memberRow.getByRole("status")).toHaveText("Name updated.");
       await ownerPage.reload();
       await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
-        await accountAccessRow(ownerPage, member.email)
-          .getByRole("option", { name: "Bob" })
-          .getAttribute("value")
+        await optionValue(accountAccessRow(ownerPage, member.email).getByRole("option", { name: "Bob" }))
       );
 
       await accountAccessRow(ownerPage, member.email)
@@ -667,9 +666,7 @@ test.describe("Group management", () => {
       );
       await ownerPage.reload();
       await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
-        await accountAccessRow(ownerPage, member.email)
-          .getByRole("option", { name: member.displayName })
-          .getAttribute("value")
+        await optionValue(accountAccessRow(ownerPage, member.email).getByRole("option", { name: member.displayName }))
       );
       await expect(membersSection.getByText("Alice", { exact: true })).toBeVisible();
       await expect(membersSection.getByText("Bob", { exact: true })).toBeVisible();
@@ -710,9 +707,9 @@ test.describe("Group management", () => {
 
       await ownerPage.goto(groupPath);
       const craftedOwnerRow = accountAccessRow(ownerPage, owner.email);
-      const craftedRequest = await captureAbortedPost(ownerPage, groupPath, () =>
-        craftedOwnerRow.getByLabel("Appears as").selectOption({ label: "Bob" })
-      );
+      const craftedRequest = await captureAbortedPost(ownerPage, groupPath, async () => {
+        await craftedOwnerRow.getByLabel("Appears as").selectOption({ label: "Bob" });
+      });
       const response = await replayWithMemberSession(memberContext, craftedRequest);
 
       expect(response.status()).toBe(404);
@@ -876,9 +873,7 @@ test.describe("Group management", () => {
         .locator('input[name="accessId"]')
         .first()
         .inputValue();
-      const targetMemberId = await targetRow
-        .getByRole("option", { name: "Bob" })
-        .getAttribute("value");
+      const targetMemberId = await optionValue(targetRow.getByRole("option", { name: "Bob" }));
 
       await expect(ownerRow.getByText("Owner", { exact: true })).toBeVisible();
       await expect(

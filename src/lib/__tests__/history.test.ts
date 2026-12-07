@@ -705,25 +705,10 @@ describe("hasExpenseEditsAfterSettlementStarted", () => {
     expect(
       hasExpenseEditsAfterSettlementStarted(
         [
-          {
-            id: "revision-1",
-            expenseId: "expense-1",
-            beforeSnapshot: "{}",
-            afterSnapshot: "{}",
-            createdAt: "2026-04-22 12:00:00",
-          },
+          { createdAt: "2026-04-22 12:00:00" },
         ],
         [
-          {
-            id: "settlement-1",
-            paidById: "bob",
-            paidToId: "alice",
-            amount: 5,
-            note: null,
-            date: "2026-04-21",
-            createdAt: "2026-04-21 08:00:00",
-            reversalOfSettlementId: null,
-          },
+          { createdAt: "2026-04-21 08:00:00" },
         ]
       )
     ).toBe(true);
@@ -733,25 +718,10 @@ describe("hasExpenseEditsAfterSettlementStarted", () => {
     expect(
       hasExpenseEditsAfterSettlementStarted(
         [
-          {
-            id: "revision-1",
-            expenseId: "expense-1",
-            beforeSnapshot: "{}",
-            afterSnapshot: "{}",
-            createdAt: "2026-04-20 12:00:00",
-          },
+          { createdAt: "2026-04-20 12:00:00" },
         ],
         [
-          {
-            id: "settlement-1",
-            paidById: "bob",
-            paidToId: "alice",
-            amount: 5,
-            note: null,
-            date: "2026-04-21",
-            createdAt: "2026-04-21 08:00:00",
-            reversalOfSettlementId: null,
-          },
+          { createdAt: "2026-04-21 08:00:00" },
         ]
       )
     ).toBe(false);
@@ -761,25 +731,10 @@ describe("hasExpenseEditsAfterSettlementStarted", () => {
     expect(
       hasExpenseEditsAfterSettlementStarted(
         [
-          {
-            id: "revision-1",
-            expenseId: "expense-1",
-            beforeSnapshot: "{}",
-            afterSnapshot: "{}",
-            createdAt: "2026-04-21 08:00:00",
-          },
+          { createdAt: "2026-04-21 08:00:00" },
         ],
         [
-          {
-            id: "settlement-1",
-            paidById: "bob",
-            paidToId: "alice",
-            amount: 5,
-            note: null,
-            date: "2026-04-21",
-            createdAt: "2026-04-21 08:00:00",
-            reversalOfSettlementId: null,
-          },
+          { createdAt: "2026-04-21 08:00:00" },
         ]
       )
     ).toBe(true);
@@ -790,32 +745,11 @@ describe("hasExpenseEditsAfterSettlementStarted", () => {
       Array.from(
         getPostSettlementEditedExpenseIds(
           [
-            {
-              id: "revision-1",
-              expenseId: "expense-1",
-              beforeSnapshot: "{}",
-              afterSnapshot: "{}",
-              createdAt: "2026-04-22 12:00:00",
-            },
-            {
-              id: "revision-2",
-              expenseId: "expense-2",
-              beforeSnapshot: "{}",
-              afterSnapshot: "{}",
-              createdAt: "2026-04-20 12:00:00",
-            },
+            { expenseId: "expense-1", createdAt: "2026-04-22 12:00:00" },
+            { expenseId: "expense-2", createdAt: "2026-04-20 12:00:00" },
           ],
           [
-            {
-              id: "settlement-1",
-              paidById: "bob",
-              paidToId: "alice",
-              amount: 5,
-              note: null,
-              date: "2026-04-21",
-              createdAt: "2026-04-21 08:00:00",
-              reversalOfSettlementId: null,
-            },
+            { createdAt: "2026-04-21 08:00:00" },
           ]
         )
       )

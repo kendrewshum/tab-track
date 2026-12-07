@@ -54,6 +54,7 @@ Run these commands from the repo root:
 
 ```bash
 npm run lint
+npm run typecheck
 npm test
 npm run build
 npm run test:e2e -- --project="Desktop Chrome"

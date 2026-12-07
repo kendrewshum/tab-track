@@ -38,16 +38,12 @@ function createDependencies(overrides?: {
     createUser: overrides?.createError
       ? vi.fn().mockRejectedValue(overrides.createError)
       : vi.fn().mockResolvedValue(undefined),
+    authorizeAlternativeInvite: overrides?.authorizeAlternativeInvite
+      ? vi.fn(overrides.authorizeAlternativeInvite)
+      : undefined,
   };
 
-  return overrides?.authorizeAlternativeInvite
-    ? {
-        ...dependencies,
-        authorizeAlternativeInvite: vi.fn(
-          overrides.authorizeAlternativeInvite,
-        ),
-      }
-    : dependencies;
+  return dependencies;
 }
 
 describe("signup account throttling", () => {
