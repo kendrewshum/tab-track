@@ -18,6 +18,7 @@ import {
   fillExpenseBase,
   joinWithGroupLink,
   newProjectBrowserContext,
+  optionValue,
   signUpAndLogin,
 } from "./helpers";
 import { seedEmailInvitation } from "./seed-invitation";
@@ -172,7 +173,7 @@ async function expectLedgerEvidence(
 async function captureAbortedPost(
   page: Page,
   pathname: string,
-  submit: () => Promise<void>
+  submit: () => Promise<unknown>
 ): Promise<CapturedPost> {
   let resolveCaptured!: (request: CapturedPost) => void;
   const captured = new Promise<CapturedPost>((resolve) => {
@@ -415,7 +416,7 @@ test.describe("Group management", () => {
     // The payer defaults to the creator's own member.
     await fillExpenseBase(page, groupId, { description: "Dinner", amount: "40" });
     await expect(page.getByRole("combobox", { name: /Paid by/i })).toHaveValue(
-      await page.getByRole("option", { name: "Maria" }).getAttribute("value") ?? "",
+      await optionValue(page.getByRole("option", { name: "Maria" })),
     );
     await page.getByRole("button", { name: "Add Expense" }).click();
     await expect(page).toHaveURL(`/groups/${groupId}`);
@@ -654,9 +655,7 @@ test.describe("Group management", () => {
       await expect(memberRow.getByRole("status")).toHaveText("Name updated.");
       await ownerPage.reload();
       await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
-        await accountAccessRow(ownerPage, member.email)
-          .getByRole("option", { name: "Bob" })
-          .getAttribute("value")
+        await optionValue(accountAccessRow(ownerPage, member.email).getByRole("option", { name: "Bob" }))
       );
 
       await accountAccessRow(ownerPage, member.email)
@@ -667,9 +666,7 @@ test.describe("Group management", () => {
       );
       await ownerPage.reload();
       await expect(accountAccessRow(ownerPage, member.email).getByLabel("Appears as")).toHaveValue(
-        await accountAccessRow(ownerPage, member.email)
-          .getByRole("option", { name: member.displayName })
-          .getAttribute("value")
+        await optionValue(accountAccessRow(ownerPage, member.email).getByRole("option", { name: member.displayName }))
       );
       await expect(membersSection.getByText("Alice", { exact: true })).toBeVisible();
       await expect(membersSection.getByText("Bob", { exact: true })).toBeVisible();
@@ -876,9 +873,7 @@ test.describe("Group management", () => {
         .locator('input[name="accessId"]')
         .first()
         .inputValue();
-      const targetMemberId = await targetRow
-        .getByRole("option", { name: "Bob" })
-        .getAttribute("value");
+      const targetMemberId = await optionValue(targetRow.getByRole("option", { name: "Bob" }));
 
       await expect(ownerRow.getByText("Owner", { exact: true })).toBeVisible();
       await expect(

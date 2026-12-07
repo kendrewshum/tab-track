@@ -4,6 +4,7 @@ import {
   appAccessSection,
   createGroupLink,
   joinWithGroupLink,
+  optionValue,
   pickSelfMember,
   signIn,
   signUpAndLogin,
@@ -206,9 +207,7 @@ test.describe("Authentication and legacy group access", () => {
       await ownerPage.reload();
       const guestAccountRow = accountAccessRow(ownerPage, guest.email);
       await expect(guestAccountRow.getByLabel("Appears as")).toHaveValue(
-        await guestAccountRow
-          .getByRole("option", { name: "Guest" })
-          .getAttribute("value"),
+        await optionValue(guestAccountRow.getByRole("option", { name: "Guest" })),
       );
     } finally {
       await guestContext.close();
@@ -289,9 +288,7 @@ test.describe("Email invitations sent before group links", () => {
         recipientAccountRow.getByText(recipientEmail, { exact: true }),
       ).toBeVisible();
       await expect(recipientAccountRow.getByLabel("Appears as")).toHaveValue(
-        await recipientAccountRow
-          .getByRole("option", { name: "Guest" })
-          .getAttribute("value"),
+        await optionValue(recipientAccountRow.getByRole("option", { name: "Guest" })),
       );
       await expect(appAccessSection(ownerPage)).not.toContainText(invitationPath);
     } finally {

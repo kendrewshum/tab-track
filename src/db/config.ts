@@ -1,4 +1,4 @@
-type DatabaseEnv = NodeJS.ProcessEnv;
+type DatabaseEnv = Record<string, string | undefined>;
 
 type DatabaseConfig = {
   url: string;

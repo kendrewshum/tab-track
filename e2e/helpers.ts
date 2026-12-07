@@ -2,11 +2,21 @@ import {
   expect,
   type Browser,
   type BrowserContextOptions,
+  type Locator,
   type Page,
   type TestInfo,
 } from "@playwright/test";
 
 import { extractCreatedGroupId } from "../src/lib/group-url";
+
+/** The `value` of an <option>, failing the test if the option has none. */
+export async function optionValue(option: Locator): Promise<string> {
+  const value = await option.getAttribute("value");
+  if (value === null) {
+    throw new Error("Expected the option to have a value attribute");
+  }
+  return value;
+}
 
 export type TestAccount = {
   displayName: string;

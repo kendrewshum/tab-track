@@ -23,7 +23,7 @@ function createDependencies(overrides?: {
   createError?: Error;
   authorizeAlternativeInvite?: (email: string) => Promise<boolean>;
 }) {
-  const dependencies = {
+  return {
     limiter: {
       reserve: vi.fn().mockResolvedValue({
         allowed: overrides?.allowed ?? true,
@@ -38,16 +38,10 @@ function createDependencies(overrides?: {
     createUser: overrides?.createError
       ? vi.fn().mockRejectedValue(overrides.createError)
       : vi.fn().mockResolvedValue(undefined),
+    authorizeAlternativeInvite: overrides?.authorizeAlternativeInvite
+      ? vi.fn(overrides.authorizeAlternativeInvite)
+      : undefined,
   };
-
-  return overrides?.authorizeAlternativeInvite
-    ? {
-        ...dependencies,
-        authorizeAlternativeInvite: vi.fn(
-          overrides.authorizeAlternativeInvite,
-        ),
-      }
-    : dependencies;
 }
 
 describe("signup account throttling", () => {

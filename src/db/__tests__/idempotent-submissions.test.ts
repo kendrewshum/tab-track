@@ -9,18 +9,18 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { idempotentSubmissions, users } from "../schema";
 
+const testSchema = { idempotentSubmissions, users };
+
 type TestDatabase = {
   cleanup: () => void;
-  db: ReturnType<typeof drizzle<typeof import("../schema")>>;
+  db: ReturnType<typeof drizzle<typeof testSchema>>;
 };
 
 function createTestDatabase(): TestDatabase {
   const tempDir = mkdtempSync(path.join(tmpdir(), "tab-track-idempotency-"));
   const dbPath = path.join(tempDir, "test.db");
   const client = createClient({ url: `file:${dbPath}` });
-  const db = drizzle(client, {
-    schema: { idempotentSubmissions, users },
-  });
+  const db = drizzle(client, { schema: testSchema });
 
   const cleanup = () => {
     client.close();

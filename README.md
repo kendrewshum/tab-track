@@ -42,6 +42,7 @@ LEGACY_GROUP_ACCESS_MAP='[{"groupName":"Austin 2026","ownerEmail":"you@example.c
 ```bash
 npm run dev
 npm run lint
+npm run typecheck
 npm test
 npm run build
 npm run db:migrate
@@ -65,6 +66,7 @@ Run this baseline verification from the repo root:
 
 ```bash
 npm run lint
+npm run typecheck
 npm test
 npm run build
 npm run test:e2e -- --project="Desktop Chrome"
