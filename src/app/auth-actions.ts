@@ -16,6 +16,7 @@ import {
 import { isGroupShareLinkToken } from "@/lib/group-share-link-token";
 import { parseMemberAccountLinkForm } from "@/lib/member-account-link-form";
 import { hashPassword } from "@/lib/password";
+import { safeNextPath } from "@/lib/safe-next-path";
 import { createAuthAttemptStore } from "@/lib/server/auth-attempt-store";
 import { createAuthRateLimiter } from "@/lib/server/auth-rate-limit";
 import { getTrustedRequestSource } from "@/lib/server/auth-request-source";
@@ -84,7 +85,7 @@ export async function loginAction(
       password,
       redirectTo: hasGroupInvitation
         ? INVITATION_CLAIM_CONTINUE_PATH
-        : "/",
+        : safeNextPath(formData.get("next")),
     });
   } catch (error) {
     if (error instanceof SignInRateLimitedError) {
@@ -180,7 +181,7 @@ export async function signupAction(
       password: result.data.password,
       redirectTo: invitationToken
         ? INVITATION_CLAIM_CONTINUE_PATH
-        : "/",
+        : safeNextPath(formData.get("next")),
     });
   } catch (error) {
     if (error instanceof AuthError) {

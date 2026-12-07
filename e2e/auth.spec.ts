@@ -76,6 +76,60 @@ test.describe("Authentication and legacy group access", () => {
     await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   });
 
+  test("signing in from a deep link returns to that page", async ({ page }) => {
+    const account = await signUpAndLogin(page);
+    const groupPath = await createInvitationGroup(page, "Deep Link Trip");
+    await page.getByRole("button", { name: /Sign Out/i }).click();
+    await expect(page).toHaveURL("/login");
+
+    await page.goto(groupPath);
+    await expect(page).toHaveURL(
+      `/login?next=${encodeURIComponent(groupPath)}`,
+    );
+    await page.getByPlaceholder("you@example.com").fill(account.email);
+    await page.getByPlaceholder("Your password").fill(account.password);
+    await page.getByRole("button", { name: "Sign In" }).click();
+
+    await expect(page).toHaveURL(groupPath);
+    await expect(
+      page.getByRole("heading", { name: "Deep Link Trip" }),
+    ).toBeVisible();
+  });
+
+  test("an off-site return path falls back to the home page", async ({ page }) => {
+    const account = await signUpAndLogin(page);
+    await page.getByRole("button", { name: /Sign Out/i }).click();
+    await expect(page).toHaveURL("/login");
+
+    await page.goto("/login?next=//evil.example");
+    await page.getByPlaceholder("you@example.com").fill(account.email);
+    await page.getByPlaceholder("Your password").fill(account.password);
+    await page.getByRole("button", { name: "Sign In" }).click();
+
+    await expect(page).toHaveURL("/");
+    await expect(page.getByText("No groups yet")).toBeVisible();
+  });
+
+  test("creating an account from a deep link returns to that page", async ({ page }) => {
+    await page.goto("/groups/new");
+    await expect(page).toHaveURL("/login?next=%2Fgroups%2Fnew");
+    await page.getByRole("link", { name: "Create an account" }).click();
+    await expect(page).toHaveURL("/signup?next=%2Fgroups%2Fnew");
+
+    await page.getByPlaceholder("Your name").fill("Deep Link Signup");
+    await page
+      .getByPlaceholder("you@example.com")
+      .fill(`deep-link-${Date.now()}@example.com`);
+    await page.getByPlaceholder("At least 8 characters").fill("password123");
+    await page
+      .getByPlaceholder("Enter invite code")
+      .fill(process.env.E2E_APP_INVITE_CODE ?? "test-invite-code");
+    await page.getByRole("button", { name: "Create Account" }).click();
+
+    await expect(page).toHaveURL("/groups/new");
+    await expect(page.getByRole("heading", { name: "New Group" })).toBeVisible();
+  });
+
   test("signup creates an account and login works after signing out", async ({ page }) => {
     const account = await signUpAndLogin(page);
 

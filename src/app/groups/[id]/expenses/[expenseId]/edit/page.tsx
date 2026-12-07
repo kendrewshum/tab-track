@@ -15,7 +15,7 @@ export default async function EditExpensePage({
   params: Promise<{ id: string; expenseId: string }>;
 }) {
   const { id, expenseId } = await params;
-  await requireGroupAccess(id);
+  await requireGroupAccess(id, `/groups/${id}/expenses/${expenseId}/edit`);
 
   const group = await db.query.groups.findFirst({ where: eq(groups.id, id) });
   if (!group) notFound();

@@ -104,6 +104,10 @@ type ElementLike = {
   props: Record<string, unknown> & { children?: unknown };
 };
 
+function pageProps(next?: string | string[]) {
+  return { searchParams: Promise.resolve(next === undefined ? {} : { next }) };
+}
+
 function collectElements(node: unknown): ElementLike[] {
   if (Array.isArray(node)) {
     return node.flatMap(collectElements);
@@ -149,6 +153,11 @@ function credentialsForm(
   const formData = new FormData();
   formData.set("email", email);
   formData.set("password", password);
+  return formData;
+}
+
+function withNext(formData: FormData, next: string) {
+  formData.set("next", next);
   return formData;
 }
 
@@ -235,6 +244,44 @@ describe("invitation-aware authentication actions", () => {
     expect(mocks.signIn).toHaveBeenCalledWith(
       "credentials",
       expect.objectContaining({ redirectTo: "/" }),
+    );
+  });
+
+  test.each([
+    ["login", () => loginAction({}, withNext(credentialsForm(), "/groups/g1/settle"))],
+    ["signup", () => signupAction({}, withNext(signupForm("test-invite"), "/groups/g1/settle"))],
+  ])("%s returns to the page that asked for sign-in", async (_label, submit) => {
+    vi.stubEnv("APP_INVITE_CODE", "test-invite");
+    await expect(submit()).resolves.toEqual({});
+
+    expect(mocks.signIn).toHaveBeenCalledWith(
+      "credentials",
+      expect.objectContaining({ redirectTo: "/groups/g1/settle" }),
+    );
+  });
+
+  test.each(["https://evil.example", "//evil.example", "/\\evil.example"])(
+    "ignores the unsafe return path %s",
+    async (next) => {
+      await expect(
+        loginAction({}, withNext(credentialsForm(), next)),
+      ).resolves.toEqual({});
+
+      expect(mocks.signIn).toHaveBeenCalledWith(
+        "credentials",
+        expect.objectContaining({ redirectTo: "/" }),
+      );
+    },
+  );
+
+  test("sends an invited login to claim the invitation before the return path", async () => {
+    mocks.cookies.mockResolvedValue(requestCookieStore(rawToken));
+
+    await loginAction({}, withNext(credentialsForm(), "/groups/g1"));
+
+    expect(mocks.signIn).toHaveBeenCalledWith(
+      "credentials",
+      expect.objectContaining({ redirectTo: "/invite/continue" }),
     );
   });
 
@@ -488,12 +535,13 @@ describe("invitation-aware authentication pages", () => {
       const cookieStore = requestCookieStore(rawToken);
       mocks.cookies.mockResolvedValue(cookieStore);
 
-      const page = await Page();
+      const page = await Page(pageProps());
       const formElement = collectElements(page).find(
         (element) => element.type === Form,
       );
       const form = Form({
         hasGroupInvitation: true,
+        next: "/",
       } as Parameters<typeof Form>[0]);
       const status = collectElements(form).find(
         (element) => element.props.role === "status",
@@ -502,7 +550,7 @@ describe("invitation-aware authentication pages", () => {
       expect(cookieStore.get).toHaveBeenCalledWith(
         GROUP_INVITATION_COOKIE_NAME,
       );
-      expect(formElement?.props).toEqual({ hasGroupInvitation: true });
+      expect(formElement?.props).toEqual({ hasGroupInvitation: true, next: "/" });
       expect(textContent(status)).toBe(banner);
       expect(textContent(form)).not.toContain(rawToken);
       expect(
@@ -598,14 +646,14 @@ describe("invitation-aware authentication pages", () => {
   test("associates auth labels with stable autocomplete-enabled inputs", () => {
     const forms = [
       {
-        tree: LoginForm({ hasGroupInvitation: false }),
+        tree: LoginForm({ hasGroupInvitation: false, next: "/" }),
         fields: [
           ["email", "login-email", "email"],
           ["password", "login-password", "current-password"],
         ],
       },
       {
-        tree: SignupForm({ hasGroupInvitation: false }),
+        tree: SignupForm({ hasGroupInvitation: false, next: "/" }),
         fields: [
           ["displayName", "signup-display-name", "name"],
           ["email", "signup-email", "email"],
@@ -628,10 +676,69 @@ describe("invitation-aware authentication pages", () => {
     }
   });
 
+  test.each([
+    ["login", LoginPage, LoginForm, "/signup"],
+    ["signup", SignupPage, SignupForm, "/login"],
+  ])(
+    "carries a safe return path through the %s form",
+    async (_label, Page, Form, otherPage) => {
+      const page = await Page(pageProps("/groups/g1"));
+      const formElement = collectElements(page).find(
+        (element) => element.type === Form,
+      );
+      const form = Form({
+        hasGroupInvitation: false,
+        next: "/groups/g1",
+      } as Parameters<typeof Form>[0]);
+      const elements = collectElements(form);
+
+      expect(formElement?.props.next).toBe("/groups/g1");
+      expect(
+        elements.find((element) => element.props.name === "next")?.props,
+      ).toEqual(expect.objectContaining({ type: "hidden", value: "/groups/g1" }));
+      expect(
+        elements.find(
+          (element) =>
+            element.props.href === `${otherPage}?next=%2Fgroups%2Fg1`,
+        ),
+      ).toBeDefined();
+    },
+  );
+
+  test.each([
+    ["login", LoginPage, LoginForm],
+    ["signup", SignupPage, SignupForm],
+  ])("drops an unsafe return path on the %s page", async (_label, Page, Form) => {
+    const page = await Page(pageProps("//evil.example"));
+    const formElement = collectElements(page).find(
+      (element) => element.type === Form,
+    );
+
+    expect(formElement?.props.next).toBe("/");
+  });
+
+  test.each([
+    ["login", LoginPage],
+    ["signup", SignupPage],
+  ])("sends a signed-in user on the %s page to the return path", async (
+    _label,
+    Page,
+  ) => {
+    const redirectError = new Error("NEXT_REDIRECT");
+    mocks.getCurrentUser.mockResolvedValue({ id: "user-1" });
+    mocks.redirect.mockImplementation(() => {
+      throw redirectError;
+    });
+
+    await expect(Page(pageProps("/groups/g1"))).rejects.toBe(redirectError);
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/groups/g1");
+  });
+
   test("does not instruct invited signup users to enter a hidden code", async () => {
     mocks.cookies.mockResolvedValue(requestCookieStore(rawToken));
 
-    const page = await SignupPage();
+    const page = await SignupPage(pageProps());
 
     expect(textContent(page)).toContain(
       "Set up your account, then continue to your shared group.",
@@ -665,7 +772,7 @@ describe("invitation-aware authentication pages", () => {
       throw redirectError;
     });
 
-    await expect(Page()).rejects.toBe(redirectError);
+    await expect(Page(pageProps())).rejects.toBe(redirectError);
 
     expect(mocks.redirect).toHaveBeenCalledWith("/invite/claim");
   });
@@ -680,7 +787,7 @@ describe("invitation-aware authentication pages", () => {
       throw redirectError;
     });
 
-    await expect(Page()).rejects.toBe(redirectError);
+    await expect(Page(pageProps())).rejects.toBe(redirectError);
 
     expect(mocks.redirect).toHaveBeenCalledWith("/");
   });

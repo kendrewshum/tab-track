@@ -4,18 +4,23 @@ import Link from "next/link";
 import { useActionState } from "react";
 
 import { type AuthFormState, loginAction } from "@/app/auth-actions";
+import { withNextPath } from "@/lib/safe-next-path";
 
 const initialState: AuthFormState = {};
 
 export function LoginForm({
   hasGroupInvitation,
+  next,
 }: {
   hasGroupInvitation: boolean;
+  /** Where to go after signing in; already checked with safeNextPath. */
+  next: string;
 }) {
   const [state, action, pending] = useActionState(loginAction, initialState);
 
   return (
     <form action={action} className="space-y-5">
+      <input type="hidden" name="next" value={next} />
       {hasGroupInvitation ? (
         <p
           className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-800"
@@ -77,7 +82,7 @@ export function LoginForm({
 
       <p className="text-sm text-slate-500 text-center">
         Need an account?{" "}
-        <Link href="/signup" className="text-brand-600 hover:text-brand-700 font-medium">
+        <Link href={withNextPath("/signup", next)} className="text-brand-600 hover:text-brand-700 font-medium">
           Create an account
         </Link>
       </p>

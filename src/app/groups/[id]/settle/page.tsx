@@ -30,7 +30,7 @@ export default async function SettlePage({
   searchParams: Promise<{ activity?: string | string[] }>;
 }) {
   const [{ id }, resolvedSearchParams] = await Promise.all([params, searchParams]);
-  await requireGroupAccess(id);
+  await requireGroupAccess(id, `/groups/${id}/settle`);
 
   const group = await db.query.groups.findFirst({ where: eq(groups.id, id) });
   if (!group) notFound();

@@ -1,19 +1,25 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 
+import { safeNextPath } from "@/lib/safe-next-path";
 import { GROUP_INVITATION_COOKIE_NAME } from "@/lib/server/group-invitation-cookie";
 import { getCurrentUser } from "@/lib/server/session";
 import { LoginForm } from "./login-form";
 
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string | string[] }>;
+}) {
+  const next = safeNextPath((await searchParams).next);
   const user = await getCurrentUser();
   const hasGroupInvitation = Boolean(
     (await cookies()).get(GROUP_INVITATION_COOKIE_NAME)?.value,
   );
   if (user) {
-    redirect(hasGroupInvitation ? "/invite/claim" : "/");
+    redirect(hasGroupInvitation ? "/invite/claim" : next);
   }
 
   return (
@@ -25,7 +31,7 @@ export default async function LoginPage() {
             Sign in to see the groups that belong to you.
           </p>
         </div>
-        <LoginForm hasGroupInvitation={hasGroupInvitation} />
+        <LoginForm hasGroupInvitation={hasGroupInvitation} next={next} />
       </div>
     </div>
   );
