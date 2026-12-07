@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 
 import { type AuthFormState, signupAction } from "@/app/auth-actions";
+import { PasswordInput } from "@/components/password-input";
 import { withNextPath } from "@/lib/safe-next-path";
 
 const initialState: AuthFormState = {};
@@ -87,10 +88,9 @@ export function SignupForm({
         >
           Password
         </label>
-        <input
+        <PasswordInput
           id="signup-password"
           name="password"
-          type="password"
           autoComplete="new-password"
           required
           placeholder="At least 8 characters"

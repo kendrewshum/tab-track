@@ -59,7 +59,7 @@ test.describe("Group share link", () => {
 
       await visitor.getByLabel("Name").fill("Riley");
       await visitor.getByLabel("Email").fill(newcomerEmail);
-      await visitor.getByLabel("Password").fill("password123");
+      await visitor.getByLabel("Password", { exact: true }).fill("password123");
       await visitor.getByRole("button", { name: "Create Account" }).click();
 
       await expect(visitor).toHaveURL(`/groups/${groupId}`);

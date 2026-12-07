@@ -130,6 +130,31 @@ test.describe("Authentication and legacy group access", () => {
     await expect(page.getByRole("heading", { name: "New Group" })).toBeVisible();
   });
 
+  test("the password toggle shows and hides the password without submitting", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    const password = page.getByLabel("Password", { exact: true });
+    await password.fill("secret-password");
+    await expect(password).toHaveAttribute("type", "password");
+
+    const show = page.getByRole("button", { name: "Show password" });
+    const box = await show.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(44);
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+
+    await show.click();
+    await expect(password).toHaveAttribute("type", "text");
+    await expect(password).toHaveValue("secret-password");
+    const hide = page.getByRole("button", { name: "Hide password" });
+    await expect(hide).toHaveAttribute("aria-pressed", "true");
+
+    await hide.click();
+    await expect(password).toHaveAttribute("type", "password");
+    await expect(page).toHaveURL("/login");
+    await expect(page.locator("form").getByRole("alert")).toHaveCount(0);
+  });
+
   test("signup creates an account and login works after signing out", async ({ page }) => {
     const account = await signUpAndLogin(page);
 
@@ -351,7 +376,7 @@ test.describe("Email invitations sent before group links", () => {
 
       await recipientPage.getByLabel("Name").fill(`Invitation Guest ${suffix}`);
       await recipientPage.getByLabel("Email").fill(recipientEmail);
-      await recipientPage.getByLabel("Password").fill("password123");
+      await recipientPage.getByLabel("Password", { exact: true }).fill("password123");
       await recipientPage.getByRole("button", { name: "Create Account" }).click();
 
       await expect(recipientPage).toHaveURL(groupPath);
@@ -409,7 +434,7 @@ test.describe("Email invitations sent before group links", () => {
       await recipientPage.getByRole("link", { name: "Create an account" }).click();
       await recipientPage.getByLabel("Name").fill(recipientName);
       await recipientPage.getByLabel("Email").fill(recipientEmail);
-      await recipientPage.getByLabel("Password").fill("password123");
+      await recipientPage.getByLabel("Password", { exact: true }).fill("password123");
       await recipientPage.getByRole("button", { name: "Create Account" }).click();
 
       await expect(recipientPage).toHaveURL(groupPath);
@@ -469,7 +494,7 @@ test.describe("Email invitations sent before group links", () => {
       await recipientPage.getByRole("link", { name: "Create an account" }).click();
       await recipientPage.getByLabel("Name").fill(`Consumed Guest ${suffix}`);
       await recipientPage.getByLabel("Email").fill(recipientEmail);
-      await recipientPage.getByLabel("Password").fill("password123");
+      await recipientPage.getByLabel("Password", { exact: true }).fill("password123");
       await recipientPage.getByRole("button", { name: "Create Account" }).click();
       await expect(recipientPage.getByRole("heading", { name: groupName })).toBeVisible();
 
@@ -547,7 +572,7 @@ test.describe("Email invitations sent before group links", () => {
       ).toBeVisible();
       await mismatchedPage.getByLabel("Name").fill(`Invited Account ${suffix}`);
       await mismatchedPage.getByLabel("Email").fill(targetEmail);
-      await mismatchedPage.getByLabel("Password").fill("password123");
+      await mismatchedPage.getByLabel("Password", { exact: true }).fill("password123");
       await mismatchedPage
         .getByRole("button", { name: "Create Account" })
         .click();
@@ -610,7 +635,7 @@ test.describe("Email invitations sent before group links", () => {
       await expect(recipientPage.getByLabel("Invite Code")).toBeVisible();
       await recipientPage.getByLabel("Name").fill(`Fallback Guest ${suffix}`);
       await recipientPage.getByLabel("Email").fill(recipientEmail);
-      await recipientPage.getByLabel("Password").fill("password123");
+      await recipientPage.getByLabel("Password", { exact: true }).fill("password123");
       await recipientPage.getByLabel("Invite Code").fill("test-invite-code");
       await recipientPage.getByRole("button", { name: "Create Account" }).click();
 

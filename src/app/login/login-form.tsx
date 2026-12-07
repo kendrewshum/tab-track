@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState } from "react";
 
 import { type AuthFormState, loginAction } from "@/app/auth-actions";
+import { PasswordInput } from "@/components/password-input";
 import { withNextPath } from "@/lib/safe-next-path";
 
 const initialState: AuthFormState = {};
@@ -55,10 +56,9 @@ export function LoginForm({
         >
           Password
         </label>
-        <input
+        <PasswordInput
           id="login-password"
           name="password"
-          type="password"
           autoComplete="current-password"
           required
           placeholder="Your password"
