@@ -3,6 +3,11 @@ import * as React from "react";
 import { AuthError } from "next-auth";
 
 const mocks = vi.hoisted(() => ({
+  SignInRateLimitedError: class SignInRateLimitedError extends Error {
+    constructor(readonly retryAfterSeconds: number | undefined) {
+      super();
+    }
+  },
   cookies: vi.fn(),
   createAuthAttemptStore: vi.fn(),
   createAuthRateLimiter: vi.fn(),
@@ -48,6 +53,7 @@ vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
 }));
 vi.mock("@/auth", () => ({
+  SignInRateLimitedError: mocks.SignInRateLimitedError,
   signIn: mocks.signIn,
   signOut: mocks.signOut,
 }));
@@ -258,10 +264,18 @@ describe("invitation-aware authentication actions", () => {
     await expect(
       loginAction({}, credentialsForm()),
     ).resolves.toEqual({
-      error:
-        "That email and password do not match, or too many attempts were made. Try again later.",
+      error: "That email and password don't match. Check them and try again.",
     });
     expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
+
+  test("tells a rate-limited login how long to wait", async () => {
+    mocks.signIn.mockRejectedValue(new mocks.SignInRateLimitedError(600));
+    await expect(
+      loginAction({}, credentialsForm()),
+    ).resolves.toEqual({
+      error: "Too many sign-in attempts. Try again in about 10 minutes.",
+    });
   });
 
   test("creates an account with a matching group invitation when the app code is unset", async () => {

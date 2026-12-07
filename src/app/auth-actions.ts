@@ -5,9 +5,10 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { signIn, signOut } from "@/auth";
+import { SignInRateLimitedError, signIn, signOut } from "@/auth";
 import { db } from "@/db";
 import { getAuthConfigError, isAuthSecretConfigured } from "@/lib/auth-config";
+import { LOGIN_MISMATCH_MESSAGE, rateLimitedMessage } from "@/lib/auth-messages";
 import {
   parseGroupAccessTarget,
   parseGroupInvitationTarget,
@@ -52,8 +53,6 @@ export type AccessManagementFormState = {
   success?: string;
 };
 
-const LOGIN_UNAVAILABLE_MESSAGE =
-  "That email and password do not match, or too many attempts were made. Try again later.";
 const INVITATION_CLAIM_CONTINUE_PATH = "/invite/continue";
 const INVITATION_TIMED_OUT_MESSAGE =
   "Your invitation timed out. Open the link again to continue.";
@@ -88,8 +87,11 @@ export async function loginAction(
         : "/",
     });
   } catch (error) {
+    if (error instanceof SignInRateLimitedError) {
+      return { error: rateLimitedMessage("sign-in", error.retryAfterSeconds) };
+    }
     if (error instanceof AuthError) {
-      return { error: LOGIN_UNAVAILABLE_MESSAGE };
+      return { error: LOGIN_MISMATCH_MESSAGE };
     }
 
     throw error;

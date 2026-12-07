@@ -1,4 +1,4 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 
 import { db } from "@/db";
@@ -8,6 +8,18 @@ import { getTrustedRequestSource } from "@/lib/server/auth-request-source";
 import { authorizeCredentialsAttempt } from "@/lib/server/credentials-authorize";
 import { verifyPassword } from "@/lib/password";
 import { findUserByEmail, syncLegacyGroupAccessForAppUser } from "@/lib/server/users";
+
+/**
+ * Thrown from `authorize` when the attempt limit is hit, so the sign-in form
+ * can say how long to wait instead of showing the mismatch message.
+ */
+export class SignInRateLimitedError extends CredentialsSignin {
+  code = "rate_limited";
+
+  constructor(readonly retryAfterSeconds: number | undefined) {
+    super();
+  }
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   secret: process.env.AUTH_SECRET,
@@ -30,7 +42,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return null;
         }
 
-        return authorizeCredentialsAttempt(
+        const result = await authorizeCredentialsAttempt(
           {
             credentials,
             source: await getTrustedRequestSource(),
@@ -45,6 +57,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             syncLegacyAccess: syncLegacyGroupAccessForAppUser,
           },
         );
+        if (result.kind === "rate-limited") {
+          throw new SignInRateLimitedError(result.retryAfterSeconds);
+        }
+
+        return result.kind === "authorized" ? result.user : null;
       },
     }),
   ],

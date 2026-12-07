@@ -14,6 +14,18 @@ import {
 import { legacyFriendEmail } from "./legacy-access";
 import { seedEmailInvitation } from "./seed-invitation";
 
+const LOGIN_MISMATCH =
+  "That email and password don't match. Check them and try again.";
+const SIGN_IN_LOCKOUT =
+  /^Too many sign-in attempts\. Try again in about \d+ minutes?\.$/;
+
+async function submitLogin(page: Page, email: string, password: string) {
+  await page.goto("/login");
+  await page.getByPlaceholder("you@example.com").fill(email);
+  await page.getByPlaceholder("Your password").fill(password);
+  await page.getByRole("button", { name: "Sign In" }).click();
+}
+
 function groupIdFromPath(groupPath: string): string {
   return groupPath.split("/").at(-1)!;
 }
@@ -83,25 +95,37 @@ test.describe("Authentication and legacy group access", () => {
     await expect(page).toHaveURL("/login");
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      await page.goto("/login");
-      await page.getByPlaceholder("you@example.com").fill(account.email);
-      await page.getByPlaceholder("Your password").fill("wrong-password");
-      await page.getByRole("button", { name: "Sign In" }).click();
-      await expect(page.locator("form").getByRole("alert")).toContainText(
-        "That email and password do not match",
+      await submitLogin(page, account.email, "wrong-password");
+      await expect(page.locator("form").getByRole("alert")).toHaveText(
+        LOGIN_MISMATCH,
       );
     }
 
-    await page.goto("/login");
-    await page.getByPlaceholder("you@example.com").fill(account.email);
-    await page.getByPlaceholder("Your password").fill(account.password);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitLogin(page, account.email, account.password);
 
     await expect(page).toHaveURL("/login");
-    await expect(page.locator("form").getByRole("alert")).toContainText(
-      "That email and password do not match",
+    await expect(page.locator("form").getByRole("alert")).toHaveText(
+      SIGN_IN_LOCKOUT,
     );
     await expect(page.locator("form").getByRole("alert")).not.toContainText(account.email);
+  });
+
+  test("an email with no account gets the same mismatch and lockout messages", async ({
+    page,
+  }) => {
+    const email = `no-account-${Date.now()}@example.com`;
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await submitLogin(page, email, "wrong-password");
+      await expect(page.locator("form").getByRole("alert")).toHaveText(
+        LOGIN_MISMATCH,
+      );
+    }
+
+    await submitLogin(page, email, "wrong-password");
+    await expect(page.locator("form").getByRole("alert")).toHaveText(
+      SIGN_IN_LOCKOUT,
+    );
   });
 
   test("repeated invalid invite attempts throttle signup", async ({ page }) => {
@@ -127,8 +151,8 @@ test.describe("Authentication and legacy group access", () => {
     await page.getByRole("button", { name: "Create Account" }).click();
 
     await expect(page).toHaveURL("/signup");
-    await expect(page.locator("form").getByRole("alert")).toContainText(
-      "We could not create an account with those details",
+    await expect(page.locator("form").getByRole("alert")).toHaveText(
+      /^Too many sign-up attempts\. Try again in about \d+ minutes?\.$/,
     );
     await expect(page.locator("form").getByRole("alert")).not.toContainText(email);
   });

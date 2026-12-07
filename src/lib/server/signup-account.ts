@@ -2,6 +2,7 @@ import type {
   AuthRateLimitAttempt,
   AuthRateLimitReservation,
 } from "@/lib/server/auth-rate-limit";
+import { rateLimitedMessage } from "@/lib/auth-messages";
 import {
   validateSignupInput,
   validateSignupProfile,
@@ -68,7 +69,10 @@ export async function createSignupAccountAttempt(
   };
   const limit = await dependencies.limiter.reserve(attempt);
   if (!limit.allowed) {
-    return { success: false, message: SIGNUP_UNAVAILABLE_MESSAGE };
+    return {
+      success: false,
+      message: rateLimitedMessage("sign-up", limit.retryAfterSeconds),
+    };
   }
 
   const profileValidation = validateSignupProfile({

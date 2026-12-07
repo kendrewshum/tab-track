@@ -31,10 +31,16 @@ type CredentialsAuthorizeInput = {
   source: string | null;
 };
 
+export type CredentialsAuthorizeResult =
+  | { kind: "authorized"; user: { id: string; email: string; name: string } }
+  /** Missing fields, unknown email or wrong password: deliberately one case. */
+  | { kind: "invalid" }
+  | { kind: "rate-limited"; retryAfterSeconds?: number };
+
 export async function authorizeCredentialsAttempt(
   input: CredentialsAuthorizeInput,
   dependencies: CredentialsAuthorizeDependencies,
-): Promise<{ id: string; email: string; name: string } | null> {
+): Promise<CredentialsAuthorizeResult> {
   const email =
     typeof input.credentials.email === "string"
       ? input.credentials.email.trim().toLowerCase()
@@ -51,11 +57,11 @@ export async function authorizeCredentialsAttempt(
 
   const limit = await dependencies.limiter.reserve(attempt);
   if (!limit.allowed) {
-    return null;
+    return { kind: "rate-limited", retryAfterSeconds: limit.retryAfterSeconds };
   }
 
   if (!email || !password) {
-    return null;
+    return { kind: "invalid" };
   }
 
   const user = await dependencies.findUserByEmail(email);
@@ -64,15 +70,18 @@ export async function authorizeCredentialsAttempt(
     user?.passwordHash ?? DUMMY_PASSWORD_HASH,
   );
   if (!user || !passwordMatches) {
-    return null;
+    return { kind: "invalid" };
   }
 
   await dependencies.syncLegacyAccess({ id: user.id, email: user.email });
   await dependencies.limiter.succeed(limit.reservation);
 
   return {
-    id: user.id,
-    email: user.email,
-    name: user.displayName,
+    kind: "authorized",
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.displayName,
+    },
   };
 }
