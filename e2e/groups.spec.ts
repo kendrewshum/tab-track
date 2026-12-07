@@ -173,7 +173,7 @@ async function expectLedgerEvidence(
 async function captureAbortedPost(
   page: Page,
   pathname: string,
-  submit: () => Promise<void>
+  submit: () => Promise<unknown>
 ): Promise<CapturedPost> {
   let resolveCaptured!: (request: CapturedPost) => void;
   const captured = new Promise<CapturedPost>((resolve) => {
@@ -416,7 +416,7 @@ test.describe("Group management", () => {
     // The payer defaults to the creator's own member.
     await fillExpenseBase(page, groupId, { description: "Dinner", amount: "40" });
     await expect(page.getByRole("combobox", { name: /Paid by/i })).toHaveValue(
-      await page.getByRole("option", { name: "Maria" }).getAttribute("value") ?? "",
+      await optionValue(page.getByRole("option", { name: "Maria" })),
     );
     await page.getByRole("button", { name: "Add Expense" }).click();
     await expect(page).toHaveURL(`/groups/${groupId}`);
@@ -707,9 +707,9 @@ test.describe("Group management", () => {
 
       await ownerPage.goto(groupPath);
       const craftedOwnerRow = accountAccessRow(ownerPage, owner.email);
-      const craftedRequest = await captureAbortedPost(ownerPage, groupPath, async () => {
-        await craftedOwnerRow.getByLabel("Appears as").selectOption({ label: "Bob" });
-      });
+      const craftedRequest = await captureAbortedPost(ownerPage, groupPath, () =>
+        craftedOwnerRow.getByLabel("Appears as").selectOption({ label: "Bob" })
+      );
       const response = await replayWithMemberSession(memberContext, craftedRequest);
 
       expect(response.status()).toBe(404);

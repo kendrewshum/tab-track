@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { createTestGroup, fillExpenseBase } from "./helpers";
+import { createTestGroup, fillExpenseBase, optionValue } from "./helpers";
 import { extractCreatedGroupId } from "../src/lib/group-url";
 
 // Tests the full expense-entry flow: form submission with all four split
@@ -130,13 +130,9 @@ test.describe("Adding expenses – equal split", () => {
 
     await page.goto(`/groups/${sourceGroupId}/expenses/new`);
     await expect(page.getByRole("heading", { name: "Add Expense" })).toBeVisible();
-    const otherGroupMemberId = await page
-      .locator("select[name='paidById'] option")
-      .first()
-      .getAttribute("value");
-    if (!otherGroupMemberId) {
-      throw new Error("Expected to read a member ID from the source group form.");
-    }
+    const otherGroupMemberId = await optionValue(
+      page.locator("select[name='paidById'] option").first(),
+    );
 
     await fillExpenseBase(page, targetGroupId, {
       description: "Injected Dinner",
