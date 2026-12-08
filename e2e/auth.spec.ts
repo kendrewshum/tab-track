@@ -3,6 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   appAccessSection,
   createGroupLink,
+  DEFAULT_INVITE_CODE,
+  fillLogin,
   joinWithGroupLink,
   optionValue,
   pickSelfMember,
@@ -21,9 +23,7 @@ const SIGN_IN_LOCKOUT =
 
 async function submitLogin(page: Page, email: string, password: string) {
   await page.goto("/login");
-  await page.getByPlaceholder("you@example.com").fill(email);
-  await page.getByPlaceholder("Your password").fill(password);
-  await page.getByRole("button", { name: "Sign In" }).click();
+  await fillLogin(page, email, password);
 }
 
 function groupIdFromPath(groupPath: string): string {
@@ -86,9 +86,7 @@ test.describe("Authentication and legacy group access", () => {
     await expect(page).toHaveURL(
       `/login?next=${encodeURIComponent(groupPath)}`,
     );
-    await page.getByPlaceholder("you@example.com").fill(account.email);
-    await page.getByPlaceholder("Your password").fill(account.password);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await fillLogin(page, account.email, account.password);
 
     await expect(page).toHaveURL(groupPath);
     await expect(
@@ -102,9 +100,7 @@ test.describe("Authentication and legacy group access", () => {
     await expect(page).toHaveURL("/login");
 
     await page.goto("/login?next=//evil.example");
-    await page.getByPlaceholder("you@example.com").fill(account.email);
-    await page.getByPlaceholder("Your password").fill(account.password);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await fillLogin(page, account.email, account.password);
 
     await expect(page).toHaveURL("/");
     await expect(page.getByText("No groups yet")).toBeVisible();
@@ -123,7 +119,7 @@ test.describe("Authentication and legacy group access", () => {
     await page.getByPlaceholder("At least 8 characters").fill("password123");
     await page
       .getByPlaceholder("Enter invite code")
-      .fill(process.env.E2E_APP_INVITE_CODE ?? "test-invite-code");
+      .fill(DEFAULT_INVITE_CODE);
     await page.getByRole("button", { name: "Create Account" }).click();
 
     await expect(page).toHaveURL("/groups/new");

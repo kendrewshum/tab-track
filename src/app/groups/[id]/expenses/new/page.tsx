@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 import { db } from "@/db";
 import { groups } from "@/db/schema";
 import { listGroupMembers } from "@/db/member-order";
-import { requireGroupAccess } from "@/lib/server/session";
+import { groupPath, requireGroupAccess } from "@/lib/server/session";
 import { generateId } from "@/lib/utils";
 import { ExpenseForm } from "./expense-form";
 
@@ -16,7 +16,7 @@ export default async function NewExpensePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { user } = await requireGroupAccess(id, `/groups/${id}/expenses/new`);
+  const { user } = await requireGroupAccess(id, groupPath(id, "/expenses/new"));
 
   const group = await db.query.groups.findFirst({ where: eq(groups.id, id) });
   if (!group) notFound();

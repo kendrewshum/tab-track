@@ -9,7 +9,7 @@ import { expenseRevisions, expenseSplits, expenses, groups, members, settlements
 import { listGroupMembers } from "@/db/member-order";
 import { calculateBalances, simplifyDebts } from "@/lib/balances";
 import { formatCurrency, formatDate, today } from "@/lib/format";
-import { requireGroupAccess } from "@/lib/server/session";
+import { groupPath, requireGroupAccess } from "@/lib/server/session";
 import { getActivityVisibleCount, hasExpenseEditsAfterSettlementStarted } from "@/lib/history";
 import { generateId } from "@/lib/utils";
 import { createSettlement, reverseSettlement } from "@/app/actions";
@@ -30,7 +30,7 @@ export default async function SettlePage({
   searchParams: Promise<{ activity?: string | string[] }>;
 }) {
   const [{ id }, resolvedSearchParams] = await Promise.all([params, searchParams]);
-  await requireGroupAccess(id, `/groups/${id}/settle`);
+  await requireGroupAccess(id, groupPath(id, "/settle"));
 
   const group = await db.query.groups.findFirst({ where: eq(groups.id, id) });
   if (!group) notFound();

@@ -31,7 +31,6 @@ export function safeNextPath(value: unknown): string {
   // protocol-relative as well.
   if (
     url.origin !== PLACEHOLDER_ORIGIN ||
-    /^\/[/\\]/.test(value) ||
     /^\/[/\\]/.test(path) ||
     AUTH_PAGES.has(url.pathname.replace(/\/+$/, ""))
   ) {

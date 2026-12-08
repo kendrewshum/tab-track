@@ -66,8 +66,9 @@ export async function requireUser(returnTo = "/"): Promise<SessionUser> {
   return user;
 }
 
-function groupPath(groupId: string): string {
-  return `/groups/${encodeURIComponent(groupId)}`;
+/** The path of a group page, with the group ID encoded. */
+export function groupPath(groupId: string, suffix = ""): string {
+  return `/groups/${encodeURIComponent(groupId)}${suffix}`;
 }
 
 export async function requireGroupAccess(

@@ -23,6 +23,6 @@ export function formatRetryWait(retryAfterSeconds: number | undefined): string {
     return "a few minutes";
   }
 
-  const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+  const minutes = Math.ceil(retryAfterSeconds / 60);
   return `about ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
 }
