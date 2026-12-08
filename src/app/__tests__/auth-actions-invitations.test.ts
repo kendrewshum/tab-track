@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as React from "react";
-import { AuthError } from "next-auth";
+import { AuthError, CredentialsSignin } from "next-auth";
+
+const authErrors = vi.hoisted(() => {
+  class AuthError extends Error {}
+  class CredentialsSignin extends AuthError {}
+  return { AuthError, CredentialsSignin };
+});
 
 const mocks = vi.hoisted(() => ({
-  SignInRateLimitedError: class SignInRateLimitedError extends Error {
+  // Like the real one in src/auth.ts, a rate limit is a CredentialsSignin.
+  SignInRateLimitedError: class SignInRateLimitedError extends authErrors.CredentialsSignin {
     constructor(readonly retryAfterSeconds: number | undefined) {
       super();
     }
@@ -41,7 +48,8 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 vi.mock("next-auth", () => ({
-  AuthError: class AuthError extends Error {},
+  AuthError: authErrors.AuthError,
+  CredentialsSignin: authErrors.CredentialsSignin,
 }));
 vi.mock("next/cache", () => ({
   revalidatePath: mocks.revalidatePath,
@@ -304,16 +312,27 @@ describe("invitation-aware authentication actions", () => {
     expect(mocks.cookies).not.toHaveBeenCalled();
   });
 
-  test("keeps login AuthError details sanitized", async () => {
+  test("tells a rejected login that the email and password don't match", async () => {
     cookieStore = requestCookieStore(rawToken);
     mocks.cookies.mockResolvedValue(cookieStore);
-    mocks.signIn.mockRejectedValue(new AuthError());
+    mocks.signIn.mockRejectedValue(new CredentialsSignin());
     await expect(
       loginAction({}, credentialsForm()),
     ).resolves.toEqual({
       error: "That email and password don't match. Check them and try again.",
     });
     expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
+
+  test("does not blame the password when sign-in fails for another reason", async () => {
+    // NextAuth wraps errors thrown inside authorize, such as a database
+    // outage, in a non-credentials AuthError.
+    mocks.signIn.mockRejectedValue(new AuthError());
+    await expect(
+      loginAction({}, credentialsForm()),
+    ).resolves.toEqual({
+      error: "We couldn't sign you in right now. Try again in a moment.",
+    });
   });
 
   test("tells a rate-limited login how long to wait", async () => {

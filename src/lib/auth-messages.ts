@@ -1,6 +1,10 @@
 export const LOGIN_MISMATCH_MESSAGE =
   "That email and password don't match. Check them and try again.";
 
+/** For sign-in failures that aren't about the credentials, such as a database outage. */
+export const LOGIN_FAILED_MESSAGE =
+  "We couldn't sign you in right now. Try again in a moment.";
+
 /**
  * Tells someone they hit the attempt limit and roughly how long to wait.
  * Safe to show for any email: the limiter counts attempts whether or not an

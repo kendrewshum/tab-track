@@ -1,6 +1,6 @@
 "use server";
 
-import { AuthError } from "next-auth";
+import { AuthError, CredentialsSignin } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -8,7 +8,11 @@ import { redirect } from "next/navigation";
 import { SignInRateLimitedError, signIn, signOut } from "@/auth";
 import { db } from "@/db";
 import { getAuthConfigError, isAuthSecretConfigured } from "@/lib/auth-config";
-import { LOGIN_MISMATCH_MESSAGE, rateLimitedMessage } from "@/lib/auth-messages";
+import {
+  LOGIN_FAILED_MESSAGE,
+  LOGIN_MISMATCH_MESSAGE,
+  rateLimitedMessage,
+} from "@/lib/auth-messages";
 import {
   parseGroupAccessTarget,
   parseGroupInvitationTarget,
@@ -91,8 +95,14 @@ export async function loginAction(
     if (error instanceof SignInRateLimitedError) {
       return { error: rateLimitedMessage("sign-in", error.retryAfterSeconds) };
     }
-    if (error instanceof AuthError) {
+    // Only a credentials rejection means a wrong email or password. NextAuth
+    // wraps anything else thrown during sign-in, such as a database outage,
+    // in another AuthError.
+    if (error instanceof CredentialsSignin) {
       return { error: LOGIN_MISMATCH_MESSAGE };
+    }
+    if (error instanceof AuthError) {
+      return { error: LOGIN_FAILED_MESSAGE };
     }
 
     throw error;
