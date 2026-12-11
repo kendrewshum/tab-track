@@ -16,6 +16,8 @@ const input = {
 };
 
 const reservation: AuthRateLimitReservation = { buckets: [] };
+const SIGNUP_RATE_LIMITED_MESSAGE =
+  "Too many sign-up attempts. Try again in about 10 minutes.";
 
 function createDependencies(overrides?: {
   allowed?: boolean;
@@ -28,6 +30,7 @@ function createDependencies(overrides?: {
       reserve: vi.fn().mockResolvedValue({
         allowed: overrides?.allowed ?? true,
         reservation,
+        retryAfterSeconds: 600,
       }),
       succeed: vi.fn().mockResolvedValue(undefined),
     },
@@ -55,7 +58,7 @@ describe("signup account throttling", () => {
       ),
     ).resolves.toEqual({
       success: false,
-      message: SIGNUP_UNAVAILABLE_MESSAGE,
+      message: SIGNUP_RATE_LIMITED_MESSAGE,
     });
 
     expect(dependencies.limiter.reserve).toHaveBeenCalledWith({
@@ -187,7 +190,7 @@ describe("signup account throttling", () => {
       ),
     ).resolves.toEqual({
       success: false,
-      message: SIGNUP_UNAVAILABLE_MESSAGE,
+      message: SIGNUP_RATE_LIMITED_MESSAGE,
     });
 
     expect(dependencies.authorizeAlternativeInvite).not.toHaveBeenCalled();

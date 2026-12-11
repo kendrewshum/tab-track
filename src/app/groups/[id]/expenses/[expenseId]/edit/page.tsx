@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 import { db } from "@/db";
 import { expenses, expenseSplits, groups } from "@/db/schema";
 import { listGroupMembers } from "@/db/member-order";
-import { requireGroupAccess } from "@/lib/server/session";
+import { groupPath, requireGroupAccess } from "@/lib/server/session";
 import { ExpenseForm } from "../../new/expense-form";
 
 export default async function EditExpensePage({
@@ -15,7 +15,10 @@ export default async function EditExpensePage({
   params: Promise<{ id: string; expenseId: string }>;
 }) {
   const { id, expenseId } = await params;
-  await requireGroupAccess(id);
+  await requireGroupAccess(
+    id,
+    groupPath(id, `/expenses/${encodeURIComponent(expenseId)}/edit`),
+  );
 
   const group = await db.query.groups.findFirst({ where: eq(groups.id, id) });
   if (!group) notFound();

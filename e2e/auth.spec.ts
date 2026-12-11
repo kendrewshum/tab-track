@@ -3,6 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   appAccessSection,
   createGroupLink,
+  DEFAULT_INVITE_CODE,
+  fillLogin,
   joinWithGroupLink,
   optionValue,
   pickSelfMember,
@@ -13,6 +15,16 @@ import {
 } from "./helpers";
 import { legacyFriendEmail } from "./legacy-access";
 import { seedEmailInvitation } from "./seed-invitation";
+
+const LOGIN_MISMATCH =
+  "That email and password don't match. Check them and try again.";
+const SIGN_IN_LOCKOUT =
+  /^Too many sign-in attempts\. Try again in about \d+ minutes?\.$/;
+
+async function submitLogin(page: Page, email: string, password: string) {
+  await page.goto("/login");
+  await fillLogin(page, email, password);
+}
 
 function groupIdFromPath(groupPath: string): string {
   return groupPath.split("/").at(-1)!;
@@ -64,6 +76,95 @@ test.describe("Authentication and legacy group access", () => {
     await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   });
 
+  test("signing in from a deep link returns to that page", async ({ page }) => {
+    const account = await signUpAndLogin(page);
+    const groupPath = await createInvitationGroup(page, "Deep Link Trip");
+    await page.getByRole("button", { name: /Sign Out/i }).click();
+    await expect(page).toHaveURL("/login");
+
+    await page.goto(groupPath);
+    await expect(page).toHaveURL(
+      `/login?next=${encodeURIComponent(groupPath)}`,
+    );
+    await fillLogin(page, account.email, account.password);
+
+    await expect(page).toHaveURL(groupPath);
+    await expect(
+      page.getByRole("heading", { name: "Deep Link Trip" }),
+    ).toBeVisible();
+  });
+
+  test("an off-site return path falls back to the home page", async ({ page }) => {
+    const account = await signUpAndLogin(page);
+    await page.getByRole("button", { name: /Sign Out/i }).click();
+    await expect(page).toHaveURL("/login");
+
+    await page.goto("/login?next=//evil.example");
+    await fillLogin(page, account.email, account.password);
+
+    await expect(page).toHaveURL("/");
+    await expect(page.getByText("No groups yet")).toBeVisible();
+  });
+
+  test("creating an account from a deep link returns to that page", async ({ page }) => {
+    await page.goto("/groups/new");
+    await expect(page).toHaveURL("/login?next=%2Fgroups%2Fnew");
+    await page.getByRole("link", { name: "Create an account" }).click();
+    await expect(page).toHaveURL("/signup?next=%2Fgroups%2Fnew");
+
+    await page.getByPlaceholder("Your name").fill("Deep Link Signup");
+    await page
+      .getByPlaceholder("you@example.com")
+      .fill(`deep-link-${Date.now()}@example.com`);
+    await page.getByPlaceholder("At least 8 characters").fill("password123");
+    await page
+      .getByPlaceholder("Enter invite code")
+      .fill(DEFAULT_INVITE_CODE);
+    await page.getByRole("button", { name: "Create Account" }).click();
+
+    await expect(page).toHaveURL("/groups/new");
+    await expect(page.getByRole("heading", { name: "New Group" })).toBeVisible();
+  });
+
+  test("the password toggle shows and hides the password without submitting", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    const password = page.getByLabel("Password");
+    await password.fill("secret-password");
+    await expect(password).toHaveAttribute("type", "password");
+
+    const toggle = page.getByRole("button", { name: "Show password" });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    const box = await toggle.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(44);
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+
+    await toggle.click();
+    await expect(password).toHaveAttribute("type", "text");
+    await expect(password).toHaveValue("secret-password");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    await toggle.click();
+    await expect(password).toHaveAttribute("type", "password");
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(page).toHaveURL("/login");
+    await expect(page.locator("form").getByRole("alert")).toHaveCount(0);
+
+    // Submitting with the password shown hides it again.
+    await page
+      .getByPlaceholder("you@example.com")
+      .fill(`toggle-${Date.now()}@example.com`);
+    await password.fill("wrong-password");
+    await toggle.click();
+    await expect(password).toHaveAttribute("type", "text");
+    await page.getByRole("button", { name: "Sign In" }).click();
+    await expect(page.locator("form").getByRole("alert")).toHaveText(
+      LOGIN_MISMATCH,
+    );
+    await expect(password).toHaveAttribute("type", "password");
+  });
+
   test("signup creates an account and login works after signing out", async ({ page }) => {
     const account = await signUpAndLogin(page);
 
@@ -83,25 +184,37 @@ test.describe("Authentication and legacy group access", () => {
     await expect(page).toHaveURL("/login");
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      await page.goto("/login");
-      await page.getByPlaceholder("you@example.com").fill(account.email);
-      await page.getByPlaceholder("Your password").fill("wrong-password");
-      await page.getByRole("button", { name: "Sign In" }).click();
-      await expect(page.locator("form").getByRole("alert")).toContainText(
-        "That email and password do not match",
+      await submitLogin(page, account.email, "wrong-password");
+      await expect(page.locator("form").getByRole("alert")).toHaveText(
+        LOGIN_MISMATCH,
       );
     }
 
-    await page.goto("/login");
-    await page.getByPlaceholder("you@example.com").fill(account.email);
-    await page.getByPlaceholder("Your password").fill(account.password);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await submitLogin(page, account.email, account.password);
 
     await expect(page).toHaveURL("/login");
-    await expect(page.locator("form").getByRole("alert")).toContainText(
-      "That email and password do not match",
+    await expect(page.locator("form").getByRole("alert")).toHaveText(
+      SIGN_IN_LOCKOUT,
     );
     await expect(page.locator("form").getByRole("alert")).not.toContainText(account.email);
+  });
+
+  test("an email with no account gets the same mismatch and lockout messages", async ({
+    page,
+  }) => {
+    const email = `no-account-${Date.now()}@example.com`;
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await submitLogin(page, email, "wrong-password");
+      await expect(page.locator("form").getByRole("alert")).toHaveText(
+        LOGIN_MISMATCH,
+      );
+    }
+
+    await submitLogin(page, email, "wrong-password");
+    await expect(page.locator("form").getByRole("alert")).toHaveText(
+      SIGN_IN_LOCKOUT,
+    );
   });
 
   test("repeated invalid invite attempts throttle signup", async ({ page }) => {
@@ -127,8 +240,8 @@ test.describe("Authentication and legacy group access", () => {
     await page.getByRole("button", { name: "Create Account" }).click();
 
     await expect(page).toHaveURL("/signup");
-    await expect(page.locator("form").getByRole("alert")).toContainText(
-      "We could not create an account with those details",
+    await expect(page.locator("form").getByRole("alert")).toHaveText(
+      /^Too many sign-up attempts\. Try again in about \d+ minutes?\.$/,
     );
     await expect(page.locator("form").getByRole("alert")).not.toContainText(email);
   });

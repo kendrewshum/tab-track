@@ -4,13 +4,18 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 
 import { type AuthFormState, signupAction } from "@/app/auth-actions";
+import { PasswordInput } from "@/components/password-input";
+import { withNextPath } from "@/lib/safe-next-path";
 
 const initialState: AuthFormState = {};
 
 export function SignupForm({
   hasGroupInvitation,
+  next,
 }: {
   hasGroupInvitation: boolean;
+  /** Where to go after signing in; already checked with safeNextPath. */
+  next: string;
 }) {
   const [state, action, pending] = useActionState(signupAction, initialState);
   const [useAppInviteCode, setUseAppInviteCode] = useState(false);
@@ -18,6 +23,7 @@ export function SignupForm({
 
   return (
     <form action={action} className="space-y-5">
+      <input type="hidden" name="next" value={next} />
       {hasGroupInvitation ? (
         <p
           className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-800"
@@ -82,10 +88,9 @@ export function SignupForm({
         >
           Password
         </label>
-        <input
+        <PasswordInput
           id="signup-password"
           name="password"
-          type="password"
           autoComplete="new-password"
           required
           placeholder="At least 8 characters"
@@ -142,7 +147,7 @@ export function SignupForm({
 
       <p className="text-sm text-slate-500 text-center">
         Already have an account?{" "}
-        <Link href="/login" className="text-brand-600 hover:text-brand-700 font-medium">
+        <Link href={withNextPath("/login", next)} className="text-brand-600 hover:text-brand-700 font-medium">
           Sign in
         </Link>
       </p>

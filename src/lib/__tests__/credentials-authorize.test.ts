@@ -27,6 +27,7 @@ function createDependencies(overrides?: {
       reserve: vi.fn().mockResolvedValue({
         allowed: overrides?.allowed ?? true,
         reservation,
+        retryAfterSeconds: 840,
       }),
       succeed: vi.fn().mockResolvedValue(undefined),
     },
@@ -56,7 +57,7 @@ describe("credentials authorization throttling", () => {
 
     await expect(
       authorizeCredentialsAttempt(attempt, dependencies),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ kind: "rate-limited", retryAfterSeconds: 840 });
 
     expect(dependencies.limiter.reserve).toHaveBeenCalledWith({
       action: "login",
@@ -95,7 +96,7 @@ describe("credentials authorization throttling", () => {
 
     await expect(
       authorizeCredentialsAttempt(attempt, dependencies),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ kind: "invalid" });
 
     expect(dependencies.limiter.succeed).not.toHaveBeenCalled();
   });
@@ -106,9 +107,12 @@ describe("credentials authorization throttling", () => {
     await expect(
       authorizeCredentialsAttempt(attempt, dependencies),
     ).resolves.toEqual({
-      id: "user-1",
-      email: "friend@example.com",
-      name: "Friend",
+      kind: "authorized",
+      user: {
+        id: "user-1",
+        email: "friend@example.com",
+        name: "Friend",
+      },
     });
 
     expect(dependencies.syncLegacyAccess).toHaveBeenCalledWith({
@@ -116,6 +120,43 @@ describe("credentials authorization throttling", () => {
       email: "friend@example.com",
     });
     expect(dependencies.limiter.succeed).toHaveBeenCalledWith(reservation);
+  });
+
+  it("gives an unknown email and a wrong password the same result", async () => {
+    const wrongPassword = createDependencies({ passwordMatches: false });
+    const unknownEmail = createDependencies({
+      foundUser: null,
+      passwordMatches: false,
+    });
+
+    const results = await Promise.all([
+      authorizeCredentialsAttempt(attempt, wrongPassword),
+      authorizeCredentialsAttempt(attempt, unknownEmail),
+    ]);
+
+    expect(results).toEqual([{ kind: "invalid" }, { kind: "invalid" }]);
+  });
+
+  it("reports a rate limit for an email with no account", async () => {
+    const dependencies = createDependencies({
+      allowed: false,
+      foundUser: null,
+    });
+
+    await expect(
+      authorizeCredentialsAttempt(attempt, dependencies),
+    ).resolves.toEqual({ kind: "rate-limited", retryAfterSeconds: 840 });
+  });
+
+  it("treats missing fields as invalid credentials", async () => {
+    const dependencies = createDependencies();
+
+    await expect(
+      authorizeCredentialsAttempt(
+        { credentials: { email: "friend@example.com" }, source: null },
+        dependencies,
+      ),
+    ).resolves.toEqual({ kind: "invalid" });
   });
 
   it("allows no more than five concurrent attempts to enter verification", async () => {

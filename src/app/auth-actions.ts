@@ -1,13 +1,18 @@
 "use server";
 
-import { AuthError } from "next-auth";
+import { AuthError, CredentialsSignin } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { signIn, signOut } from "@/auth";
+import { SignInRateLimitedError, signIn, signOut } from "@/auth";
 import { db } from "@/db";
 import { getAuthConfigError, isAuthSecretConfigured } from "@/lib/auth-config";
+import {
+  LOGIN_FAILED_MESSAGE,
+  LOGIN_MISMATCH_MESSAGE,
+  rateLimitedMessage,
+} from "@/lib/auth-messages";
 import {
   parseGroupAccessTarget,
   parseGroupInvitationTarget,
@@ -15,6 +20,7 @@ import {
 import { isGroupShareLinkToken } from "@/lib/group-share-link-token";
 import { parseMemberAccountLinkForm } from "@/lib/member-account-link-form";
 import { hashPassword } from "@/lib/password";
+import { safeNextPath } from "@/lib/safe-next-path";
 import { createAuthAttemptStore } from "@/lib/server/auth-attempt-store";
 import { createAuthRateLimiter } from "@/lib/server/auth-rate-limit";
 import { getTrustedRequestSource } from "@/lib/server/auth-request-source";
@@ -52,8 +58,6 @@ export type AccessManagementFormState = {
   success?: string;
 };
 
-const LOGIN_UNAVAILABLE_MESSAGE =
-  "That email and password do not match, or too many attempts were made. Try again later.";
 const INVITATION_CLAIM_CONTINUE_PATH = "/invite/continue";
 const INVITATION_TIMED_OUT_MESSAGE =
   "Your invitation timed out. Open the link again to continue.";
@@ -85,11 +89,20 @@ export async function loginAction(
       password,
       redirectTo: hasGroupInvitation
         ? INVITATION_CLAIM_CONTINUE_PATH
-        : "/",
+        : safeNextPath(formData.get("next")),
     });
   } catch (error) {
+    if (error instanceof SignInRateLimitedError) {
+      return { error: rateLimitedMessage("sign-in", error.retryAfterSeconds) };
+    }
+    // Only a credentials rejection means a wrong email or password. NextAuth
+    // wraps anything else thrown during sign-in, such as a database outage,
+    // in another AuthError.
+    if (error instanceof CredentialsSignin) {
+      return { error: LOGIN_MISMATCH_MESSAGE };
+    }
     if (error instanceof AuthError) {
-      return { error: LOGIN_UNAVAILABLE_MESSAGE };
+      return { error: LOGIN_FAILED_MESSAGE };
     }
 
     throw error;
@@ -178,9 +191,14 @@ export async function signupAction(
       password: result.data.password,
       redirectTo: invitationToken
         ? INVITATION_CLAIM_CONTINUE_PATH
-        : "/",
+        : safeNextPath(formData.get("next")),
     });
   } catch (error) {
+    if (error instanceof SignInRateLimitedError) {
+      return {
+        error: `Your account was created. ${rateLimitedMessage("sign-in", error.retryAfterSeconds)}`,
+      };
+    }
     if (error instanceof AuthError) {
       return { error: "Your account was created, but we could not sign you in." };
     }

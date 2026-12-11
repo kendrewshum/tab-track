@@ -24,7 +24,7 @@ export type TestAccount = {
   password: string;
 };
 
-const DEFAULT_INVITE_CODE = process.env.E2E_APP_INVITE_CODE ?? "test-invite-code";
+export const DEFAULT_INVITE_CODE = process.env.E2E_APP_INVITE_CODE ?? "test-invite-code";
 
 export function uniqueSuffix(): string {
   return `${Date.now()}-${Math.round(Math.random() * 10_000)}`;
@@ -59,11 +59,16 @@ export async function signUpAndLogin(
   return account;
 }
 
+/** Fills and submits the sign-in form on the page that is already open. */
+export async function fillLogin(page: Page, email: string, password: string) {
+  await page.getByPlaceholder("you@example.com").fill(email);
+  await page.getByPlaceholder("Your password").fill(password);
+  await page.getByRole("button", { name: "Sign In" }).click();
+}
+
 export async function signIn(page: Page, account: TestAccount) {
   await page.goto("/login");
-  await page.getByPlaceholder("you@example.com").fill(account.email);
-  await page.getByPlaceholder("Your password").fill(account.password);
-  await page.getByRole("button", { name: "Sign In" }).click();
+  await fillLogin(page, account.email, account.password);
 
   await page.waitForURL("/");
   await expect(page.getByRole("button", { name: /Sign Out/i })).toBeVisible();

@@ -6,7 +6,7 @@ import { NewGroupForm } from "./new-group-form";
 export const dynamic = "force-dynamic";
 
 export default async function NewGroupPage() {
-  const user = await requireUser();
+  const user = await requireUser("/groups/new");
   const submissionToken = generateId();
 
   return (

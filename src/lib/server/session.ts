@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { db } from "@/db";
 import { isAuthSecretConfigured } from "@/lib/auth-config";
 import { findAuthorizedGroupAccess, findAuthorizedGroupOwnerAccess } from "@/lib/group-access";
+import { withNextPath } from "@/lib/safe-next-path";
 import { findUserByEmail } from "@/lib/server/users";
 
 export type SessionUser = {
@@ -51,17 +52,30 @@ export async function requireGuest() {
   }
 }
 
-export async function requireUser(): Promise<SessionUser> {
+/**
+ * The signed-in user, or a redirect to sign in. `returnTo` is the page to
+ * come back to afterwards; server components don't know their own URL, so
+ * each page passes it.
+ */
+export async function requireUser(returnTo = "/"): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) {
-    redirect("/login");
+    redirect(withNextPath("/login", returnTo));
   }
 
   return user;
 }
 
-export async function requireGroupAccess(groupId: string) {
-  const user = await requireUser();
+/** The path of a group page, with the group ID encoded. */
+export function groupPath(groupId: string, suffix = ""): string {
+  return `/groups/${encodeURIComponent(groupId)}${suffix}`;
+}
+
+export async function requireGroupAccess(
+  groupId: string,
+  returnTo = groupPath(groupId),
+) {
+  const user = await requireUser(returnTo);
   const access = await findAuthorizedGroupAccess(groupAccessStore, user.id, groupId);
 
   if (!access) {
@@ -72,7 +86,7 @@ export async function requireGroupAccess(groupId: string) {
 }
 
 export async function requireGroupOwner(groupId: string) {
-  const user = await requireUser();
+  const user = await requireUser(groupPath(groupId));
   const access = await findAuthorizedGroupOwnerAccess(groupAccessStore, user.id, groupId);
 
   if (!access) {
