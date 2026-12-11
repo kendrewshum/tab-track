@@ -194,6 +194,11 @@ export async function signupAction(
         : safeNextPath(formData.get("next")),
     });
   } catch (error) {
+    if (error instanceof SignInRateLimitedError) {
+      return {
+        error: `Your account was created. ${rateLimitedMessage("sign-in", error.retryAfterSeconds)}`,
+      };
+    }
     if (error instanceof AuthError) {
       return { error: "Your account was created, but we could not sign you in." };
     }

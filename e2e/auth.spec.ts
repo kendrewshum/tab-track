@@ -130,25 +130,39 @@ test.describe("Authentication and legacy group access", () => {
     page,
   }) => {
     await page.goto("/login");
-    const password = page.getByLabel("Password", { exact: true });
+    const password = page.getByLabel("Password");
     await password.fill("secret-password");
     await expect(password).toHaveAttribute("type", "password");
 
-    const show = page.getByRole("button", { name: "Show password" });
-    const box = await show.boundingBox();
+    const toggle = page.getByRole("button", { name: "Show password" });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    const box = await toggle.boundingBox();
     expect(box?.width).toBeGreaterThanOrEqual(44);
     expect(box?.height).toBeGreaterThanOrEqual(44);
 
-    await show.click();
+    await toggle.click();
     await expect(password).toHaveAttribute("type", "text");
     await expect(password).toHaveValue("secret-password");
-    const hide = page.getByRole("button", { name: "Hide password" });
-    await expect(hide).toHaveAttribute("aria-pressed", "true");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
 
-    await hide.click();
+    await toggle.click();
     await expect(password).toHaveAttribute("type", "password");
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(page).toHaveURL("/login");
     await expect(page.locator("form").getByRole("alert")).toHaveCount(0);
+
+    // Submitting with the password shown hides it again.
+    await page
+      .getByPlaceholder("you@example.com")
+      .fill(`toggle-${Date.now()}@example.com`);
+    await password.fill("wrong-password");
+    await toggle.click();
+    await expect(password).toHaveAttribute("type", "text");
+    await page.getByRole("button", { name: "Sign In" }).click();
+    await expect(page.locator("form").getByRole("alert")).toHaveText(
+      LOGIN_MISMATCH,
+    );
+    await expect(password).toHaveAttribute("type", "password");
   });
 
   test("signup creates an account and login works after signing out", async ({ page }) => {
@@ -372,7 +386,7 @@ test.describe("Email invitations sent before group links", () => {
 
       await recipientPage.getByLabel("Name").fill(`Invitation Guest ${suffix}`);
       await recipientPage.getByLabel("Email").fill(recipientEmail);
-      await recipientPage.getByLabel("Password", { exact: true }).fill("password123");
+      await recipientPage.getByLabel("Password").fill("password123");
       await recipientPage.getByRole("button", { name: "Create Account" }).click();
 
       await expect(recipientPage).toHaveURL(groupPath);
@@ -430,7 +444,7 @@ test.describe("Email invitations sent before group links", () => {
       await recipientPage.getByRole("link", { name: "Create an account" }).click();
       await recipientPage.getByLabel("Name").fill(recipientName);
       await recipientPage.getByLabel("Email").fill(recipientEmail);
-      await recipientPage.getByLabel("Password", { exact: true }).fill("password123");
+      await recipientPage.getByLabel("Password").fill("password123");
       await recipientPage.getByRole("button", { name: "Create Account" }).click();
 
       await expect(recipientPage).toHaveURL(groupPath);
@@ -490,7 +504,7 @@ test.describe("Email invitations sent before group links", () => {
       await recipientPage.getByRole("link", { name: "Create an account" }).click();
       await recipientPage.getByLabel("Name").fill(`Consumed Guest ${suffix}`);
       await recipientPage.getByLabel("Email").fill(recipientEmail);
-      await recipientPage.getByLabel("Password", { exact: true }).fill("password123");
+      await recipientPage.getByLabel("Password").fill("password123");
       await recipientPage.getByRole("button", { name: "Create Account" }).click();
       await expect(recipientPage.getByRole("heading", { name: groupName })).toBeVisible();
 
@@ -568,7 +582,7 @@ test.describe("Email invitations sent before group links", () => {
       ).toBeVisible();
       await mismatchedPage.getByLabel("Name").fill(`Invited Account ${suffix}`);
       await mismatchedPage.getByLabel("Email").fill(targetEmail);
-      await mismatchedPage.getByLabel("Password", { exact: true }).fill("password123");
+      await mismatchedPage.getByLabel("Password").fill("password123");
       await mismatchedPage
         .getByRole("button", { name: "Create Account" })
         .click();
@@ -631,7 +645,7 @@ test.describe("Email invitations sent before group links", () => {
       await expect(recipientPage.getByLabel("Invite Code")).toBeVisible();
       await recipientPage.getByLabel("Name").fill(`Fallback Guest ${suffix}`);
       await recipientPage.getByLabel("Email").fill(recipientEmail);
-      await recipientPage.getByLabel("Password", { exact: true }).fill("password123");
+      await recipientPage.getByLabel("Password").fill("password123");
       await recipientPage.getByLabel("Invite Code").fill("test-invite-code");
       await recipientPage.getByRole("button", { name: "Create Account" }).click();
 

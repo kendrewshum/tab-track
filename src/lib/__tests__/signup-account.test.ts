@@ -30,7 +30,7 @@ function createDependencies(overrides?: {
       reserve: vi.fn().mockResolvedValue({
         allowed: overrides?.allowed ?? true,
         reservation,
-        ...(overrides?.allowed === false ? { retryAfterSeconds: 600 } : {}),
+        retryAfterSeconds: 600,
       }),
       succeed: vi.fn().mockResolvedValue(undefined),
     },

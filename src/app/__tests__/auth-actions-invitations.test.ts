@@ -515,6 +515,16 @@ describe("invitation-aware authentication actions", () => {
     expect(mocks.createUser).toHaveBeenCalledTimes(1);
     expect(cookieStore.delete).not.toHaveBeenCalled();
   });
+
+  test("tells a new account how long to wait when automatic sign-in is rate limited", async () => {
+    vi.stubEnv("APP_INVITE_CODE", "test-invite");
+    mocks.signIn.mockRejectedValue(new mocks.SignInRateLimitedError(300));
+
+    await expect(signupAction({}, signupForm("test-invite"))).resolves.toEqual({
+      error:
+        "Your account was created. Too many sign-in attempts. Try again in about 5 minutes.",
+    });
+  });
 });
 
 describe("invitation-aware authentication pages", () => {
